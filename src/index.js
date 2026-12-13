@@ -1,0 +1,332 @@
+// Tuple Queue: a standalone Cloudflare Worker (queue.tupletools.com).
+// Reps build a call queue from GHL's time-zone Batch List stages, ranked by Lead Score.
+import { login, logoutCookie, currentRep, sessionFor } from "./auth.js";
+import { getUser, setPassword, addUser, approveUser, removeUser, listUsers, makeToken, useToken, peekToken, checkPassword, passwordProblem, normEmail, validEmail, setQueueTag, queueTagFor } from "./accounts.js";
+import { sendEmail, linkEmail } from "./email.js";
+import { isLocked, noteFailure, tooManyLinks } from "./usage.js";
+import { loadSetup, fetchPool, addTag, unqueue, stageNames, ZONES } from "./ghl.js";
+import { isWhale } from "./brands.js";
+import { queueStore, rules, outcomeOf, OUTCOME_LABELS } from "./queue.js";
+import PAGE from "./page.html";
+import { ASSETS } from "./assets.js";
+
+export { UsageCounter } from "./usage.js";
+export { Accounts } from "./accounts.js";
+export { QueueState } from "./queue.js";
+
+const json = (data, status = 200, headers = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers } });
+
+async function body(request) {
+  try { return await request.json(); } catch { return {}; }
+}
+
+const TRADES = {
+  roofing: /roof/,
+  plumbing: /plumb|rooter|drain|sewer|water heater/,
+  hvac: /hvac|heating|cooling|air condition|furnace|heat pump|\bac\b|a\/c/,
+};
+const tradeOf = lead => {
+  const hay = `${lead.tags.join(" | ")} | ${lead.name.toLowerCase()}`;
+  return Object.keys(TRADES).filter(t => TRADES[t].test(hay));
+};
+
+const MANIFEST = JSON.stringify({
+  name: "Tuple Queue", short_name: "Queue", start_url: "/", display: "standalone",
+  background_color: "#232326", theme_color: "#232326",
+  icons: [{ src: "/icon-180.png", sizes: "180x180", type: "image/png" }, { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }],
+});
+// Minimal service worker so phones offer "Add to Home Screen". Always goes to the network.
+const SW = `self.addEventListener("install", e => self.skipWaiting());
+self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", e => {
+  if (e.request.mode !== "navigate") return;
+  e.respondWith(fetch(e.request).catch(() => new Response("<h2 style='font-family:sans-serif;padding:24px'>You're offline. Reconnect to build your queue.</h2>", { headers: { "Content-Type": "text/html" } })));
+});`;
+
+// Runs GHL tag removals waiting in the store (released, expired or called leads).
+async function runJobs(env, limit, tag = null) {
+  const store = queueStore(env);
+  const jobs = await store.pendingJobs(limit, tag);
+  const done = [];
+  await Promise.all(jobs.map(async j => { if (await unqueue(env, j.id, j.tag).catch(() => false)) done.push(j); }));
+  if (done.length) await store.jobsDone(done);
+  return { ran: jobs.length, done: done.length, left: await store.jobCount() };
+}
+
+async function buildQueue(env, rep, input) {
+  const zone = ZONES.includes(input.zone) ? input.zone : null;
+  if (!zone) throw new Error("Pick a time zone.");
+  const size = Math.round(Number(input.size) / 10) * 10;
+  if (!(size >= 10 && size <= 200)) throw new Error("Pick a batch size from 10 to 200.");
+  const trade = ["roofing", "plumbing", "hvac"].includes(input.trade) ? input.trade : "all";
+  const whales = ["skip", "include", "only"].includes(input.whales) ? input.whales : "skip";
+
+  const setup = await loadSetup(env);
+  if (!setup.fields.score) throw new Error('Can\'t find the "Lead Score" custom field in GHL.');
+  const pool = await fetchPool(env, setup, zone, Number(env.MAX_SEARCH_PAGES || 15));
+
+  const exclude = String(env.EXCLUDE_TAGS || "do not call,dnc,booked,client,customer,not interested").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
+  const skipped = { noPhone: 0, excluded: 0, trade: 0, whales: 0, ungraded: 0 };
+  const candidates = [];
+  for (const lead of pool.leads) {
+    if (!lead.phone || lead.dnd) { skipped.noPhone++; continue; }
+    if (lead.tags.some(t => exclude.includes(t))) { skipped.excluded++; continue; }
+    if (trade !== "all" && !tradeOf(lead).includes(trade)) { skipped.trade++; continue; }
+    const w = isWhale(lead, env);
+    lead.whale = w.whale ? w.why : "";
+    if (whales === "skip" && w.whale) { skipped.whales++; continue; }
+    if (whales === "only" && !w.whale) { skipped.whales++; continue; }
+    if (lead.score == null) skipped.ungraded++;
+    candidates.push(lead);
+  }
+  // Best first: Lead Score high to low, ungraded last, then fewer reviews (more room to help).
+  candidates.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (a.reviews ?? 0) - (b.reviews ?? 0) || a.name.localeCompare(b.name));
+
+  const store = queueStore(env);
+  const r = await store.claim({ email: rep.email, name: rep.name, tag: rep.tag, zone }, candidates.map(c => c.id), size, rules(env));
+  const byId = new Map(candidates.map(c => [c.id, c]));
+  const fresh = new Set(r.fresh);
+  return {
+    zone, size, trade, whales,
+    found: r.picked.length,
+    asked: size,
+    poolTotal: pool.leads.length,
+    poolTruncated: pool.truncated,
+    available: candidates.length - Object.values(r.counts).reduce((a, b) => a + b, 0),
+    blocked: r.counts, skipped,
+    released: r.released,
+    tag: rep.tag,
+    leads: r.picked.map((id, i) => {
+      const c = byId.get(id);
+      return { id, rank: i + 1, name: c.name, city: c.city, state: c.state, score: c.score, grade: c.grade, reviews: c.reviews, rating: c.rating, website: !!c.website, whale: c.whale, isNew: fresh.has(id) };
+    }),
+  };
+}
+
+// Tags leads in rank order so the dialer gets the best ones first. Failed ones go back to the pool.
+async function pushTags(env, rep, ids) {
+  ids = ids.slice(0, 12);
+  const store = queueStore(env);
+  // A lead just released by another rep may still sit in their dialer: clear it there first,
+  // so the GHL workflow sends it to this rep.
+  const stale = await store.jobsFor(ids, rep.tag);
+  if (stale.length) {
+    const done = [];
+    await Promise.all(stale.map(async j => { if (await unqueue(env, j.id, j.tag).catch(() => false)) done.push(j); }));
+    if (done.length) await store.jobsDone(done);
+  }
+  const results = [];
+  for (const id of ids) {
+    const r = await addTag(env, id, rep.tag).catch(e => ({ ok: false, data: { message: e.message } }));
+    results.push({ id, ok: r.ok, note: r.ok ? "" : (r.data?.message || `Error ${r.status}`) });
+  }
+  const failed = results.filter(r => !r.ok).map(r => r.id);
+  if (failed.length) await store.unclaim(rep.email, failed);
+  return { results };
+}
+
+// GHL workflow webhook: one call outcome. Sends the contact id and the outcome as custom data.
+async function hook(env, request, url) {
+  const key = url.searchParams.get("key") || request.headers.get("X-Hook-Key");
+  if (!env.HOOK_KEY || key !== env.HOOK_KEY) return json({ error: "Bad key" }, 403);
+  const b = await body(request);
+  const cd = b.customData || b.custom_data || {};
+  const id = cd.contact_id || cd.contactId || b.contact_id || b.contactId || b.contact?.id || b.id;
+  const raw = cd.outcome || cd.disposition || b.outcome || b.disposition || b.call_disposition || b.callStatus || b.call_status || "";
+  const outcome = outcomeOf(raw);
+  if (!id || !outcome) return json({ ok: false, error: "Need a contact id and an outcome.", got: { id: !!id, outcome: raw } });
+  const store = queueStore(env);
+  const r = await store.outcome(String(id), outcome, rules(env));
+  if (r.tag && await unqueue(env, String(id), r.tag).catch(() => false)) await store.jobsDone([{ id: String(id), tag: r.tag }]);
+  return json({ ok: true, outcome, label: OUTCOME_LABELS[outcome], rep: r.rep || null });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const appName = env.APP_NAME || "Tuple Queue";
+    const ip = request.headers.get("CF-Connecting-IP") || "local";
+
+    if (request.method === "GET" && (path === "/" || path === "/index.html")) {
+      return new Response(PAGE, { headers: {
+        "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": "noindex, nofollow",
+      } });
+    }
+    if (request.method === "GET" && ASSETS[path]) {
+      const a = ASSETS[path];
+      return new Response(a.body(), { headers: { "Content-Type": a.type, "Cache-Control": "public, max-age=86400" } });
+    }
+    if (path === "/manifest.webmanifest") return new Response(MANIFEST, { headers: { "Content-Type": "application/manifest+json" } });
+    if (path === "/sw.js") return new Response(SW, { headers: { "Content-Type": "text/javascript", "Cache-Control": "no-store" } });
+
+    if (path === "/api/hook/outcome" && request.method === "POST") return hook(env, request, url);
+
+    if (path === "/api/login" && request.method === "POST") {
+      if (await isLocked(env, ip)) return json({ error: "Too many tries. Wait 15 minutes and try again." }, 429);
+      const { email, password, remember } = await body(request);
+      const s = await login(env, email, password, remember !== false);
+      if (!s) { await noteFailure(env, ip); return json({ error: "That email and password don't match." }, 401); }
+      if (s.pending) return json({ error: "Your account is waiting for approval." }, 403);
+      return json({ name: s.name }, 200, { "Set-Cookie": s.cookie });
+    }
+    // Setup check with no secrets revealed.
+    if (path === "/api/health") {
+      const users = env.ACCOUNTS ? await listUsers(env).catch(() => []) : [];
+      return json({
+        SESSION_SECRET: Boolean(env.SESSION_SECRET), OWNER_EMAIL: Boolean(env.OWNER_EMAIL), RESEND_API_KEY: Boolean(env.RESEND_API_KEY),
+        TEAM_CODE: Boolean(env.TEAM_CODE), GHL_TOKEN: Boolean(env.GHL_TOKEN), GHL_LOCATION_ID: Boolean(env.GHL_LOCATION_ID),
+        HOOK_KEY: Boolean(env.HOOK_KEY), QUEUE_WORKFLOW_ID: Boolean(env.QUEUE_WORKFLOW_ID),
+        accounts: users.length ? `${users.length} (${users.filter(u => u.hasPassword).length} with a password)` : "none yet",
+      });
+    }
+    if (path === "/api/forgot" && request.method === "POST") {
+      const { email } = await body(request);
+      const e = normEmail(email);
+      if (!validEmail(e)) return json({ error: "Enter a valid email." }, 400);
+      if (await tooManyLinks(env, ip)) return json({ error: "Too many requests. Wait 15 minutes and try again." }, 429);
+      const user = await getUser(env, e);
+      if (user) {
+        const token = await makeToken(env, e, 30);
+        const { html, text } = linkEmail({ appName, heading: user.hash ? "Reset your password" : "Set your password",
+          body: `Click the button to choose a ${user.hash ? "new " : ""}password for ${appName}. The link works once and expires in 30 minutes.`,
+          button: user.hash ? "Reset password" : "Set password", url: `${url.origin}/?reset=${token}`,
+          note: "If you didn't ask for this, you can ignore this email. Your password stays the same." });
+        try { await sendEmail(env, e, user.hash ? `Reset your ${appName} password` : `Set your ${appName} password`, html, text); }
+        catch (err) { return json({ error: err.message }, 500); }
+      }
+      return json({ ok: true });
+    }
+    // Sign up with the team code: the rep is in right away. The owner removes access in Account.
+    if (path === "/api/signup" && request.method === "POST") {
+      const { name, email, password, code } = await body(request);
+      const e = normEmail(email);
+      if (!String(name || "").trim()) return json({ error: "Add your name." }, 400);
+      if (!validEmail(e)) return json({ error: "Enter a valid email." }, 400);
+      const problem = passwordProblem(password);
+      if (problem) return json({ error: problem }, 400);
+      if (await tooManyLinks(env, ip)) return json({ error: "Too many tries. Wait 15 minutes and try again." }, 429);
+      if (!env.TEAM_CODE) return json({ error: "Sign-up isn't open yet. Ask your manager for an invite." }, 400);
+      if (String(code || "").trim().toLowerCase() !== String(env.TEAM_CODE).trim().toLowerCase()) { await noteFailure(env, ip); return json({ error: "That team code isn't right. Ask your manager for it." }, 400); }
+      if (await getUser(env, e)) return json({ error: "That email already has an account. Sign in, or use Forgot password." }, 400);
+      await addUser(env, e, name, { approved: true });
+      const user = await setPassword(env, e, password);
+      if (env.OWNER_EMAIL && env.RESEND_API_KEY) {
+        const { html, text } = linkEmail({ appName, heading: "New rep signed up",
+          body: `${user.name} (${e}) joined ${appName}. Their GHL queue tag is "${user.queueTag}". Add a branch for that tag in the GHL queue workflow so their leads reach their Manual Actions.`,
+          button: "Open Tuple Queue", url: url.origin, note: "You can change the tag or remove access under Account." });
+        await sendEmail(env, normEmail(env.OWNER_EMAIL), `New ${appName} rep: ${user.name}`, html, text).catch(() => {});
+      }
+      return json({ name: user.name }, 200, { "Set-Cookie": await sessionFor(env, user, true) });
+    }
+    if (path === "/api/reset-check" && request.method === "POST") {
+      const { token } = await body(request);
+      const email = await peekToken(env, token);
+      return email ? json({ email }) : json({ error: "This link has expired or was already used. Ask for a new one." }, 400);
+    }
+    if (path === "/api/reset" && request.method === "POST") {
+      const { token, password } = await body(request);
+      const problem = passwordProblem(password);
+      if (problem) return json({ error: problem }, 400);
+      const email = await useToken(env, token);
+      if (!email) return json({ error: "This link has expired or was already used. Ask for a new one." }, 400);
+      const user = await setPassword(env, email, password);
+      return json({ name: user.name }, 200, { "Set-Cookie": await sessionFor(env, user, true) });
+    }
+    if (path === "/api/logout" && request.method === "POST") return json({ ok: true }, 200, { "Set-Cookie": logoutCookie() });
+
+    if (!path.startsWith("/api/")) return new Response("Not found", { status: 404 });
+
+    // Everything below needs a signed-in account.
+    if (request.headers.get("Origin") && new URL(request.headers.get("Origin")).host !== url.host) return json({ error: "Bad origin" }, 403);
+    const signedIn = await currentRep(request, env);
+    if (!signedIn) return json({ error: "Please log in again." }, 401);
+    const rep = { ...signedIn, tag: await queueTagFor(env, signedIn.email) };
+
+    try {
+      if (path === "/api/me") {
+        const stages = stageNames(env);
+        return json({ name: rep.name, email: rep.email, role: rep.role, tag: rep.tag, rules: rules(env), manualActionsUrl: env.GHL_MANUAL_ACTIONS_URL || "", zones: ZONES.map(z => ({ zone: z, stage: stages[z] })),
+          status: await queueStore(env).repStatus(rep.email) });
+      }
+      if (path === "/api/queue/build" && request.method === "POST") return json(await buildQueue(env, rep, await body(request)));
+      if (path === "/api/queue/push" && request.method === "POST") {
+        const { ids } = await body(request);
+        if (!Array.isArray(ids) || !ids.length) return json({ error: "Nothing to send." }, 400);
+        return json(await pushTags(env, rep, ids.map(String)));
+      }
+      // Clears this rep's released leads out of their GHL dialer, a few at a time.
+      if (path === "/api/queue/cleanup" && request.method === "POST") return json(await runJobs(env, 15, rep.tag));
+      if (path === "/api/queue/release" && request.method === "POST") {
+        const n = await queueStore(env).releaseRep(rep.email);
+        return json({ released: n });
+      }
+      if (path === "/api/queue/status") return json(await queueStore(env).repStatus(rep.email));
+
+      if (path === "/api/account/password" && request.method === "POST") {
+        const { current, password } = await body(request);
+        if (!(await checkPassword(env, rep.email, current))) return json({ error: "Your current password isn't right." }, 400);
+        const problem = passwordProblem(password);
+        if (problem) return json({ error: problem }, 400);
+        const user = await setPassword(env, rep.email, password);
+        return json({ ok: true }, 200, { "Set-Cookie": await sessionFor(env, user, true) });
+      }
+
+      // ---- Owner only ----
+      if ((path.startsWith("/api/account/") || path.startsWith("/api/admin/")) && rep.role !== "admin") return json({ error: "Only the owner can do that." }, 403);
+      if (path === "/api/admin/stats") return json(await queueStore(env).teamStats(url.searchParams.get("day")));
+      if (path === "/api/admin/check") {
+        const s = await loadSetup(env, true);
+        return json({ pipeline: s.pipeline?.name || null, stages: Object.fromEntries(ZONES.map(z => [z, s.stages[z]?.name || null])), scoreField: !!s.fields.score,
+          reviewField: !!s.fields.reviews, workflowId: !!env.QUEUE_WORKFLOW_ID, hookKey: !!env.HOOK_KEY });
+      }
+      if (path === "/api/admin/reset-lead" && request.method === "POST") {
+        const { id } = await body(request);
+        if (!id) return json({ error: "Add a contact id." }, 400);
+        await queueStore(env).resetLead(String(id));
+        return json({ ok: true });
+      }
+      if (path === "/api/account/users") return json({ users: await listUsers(env) });
+      if (path === "/api/account/tag" && request.method === "POST") {
+        const { email, tag } = await body(request);
+        const u = await setQueueTag(env, email, tag);
+        return json({ ok: true, tag: u.queueTag });
+      }
+      if (path === "/api/account/invite" && request.method === "POST") {
+        const { email, name } = await body(request);
+        const e = normEmail(email);
+        if (!validEmail(e)) return json({ error: "Enter a valid email." }, 400);
+        await addUser(env, e, name);
+        const token = await makeToken(env, e, 72 * 60);
+        const { html, text } = linkEmail({ appName, heading: `You're invited to ${appName}`,
+          body: `${rep.name} added you to ${appName}. Click the button to choose your password. The link expires in 3 days.`,
+          button: "Set my password", url: `${url.origin}/?reset=${token}`, note: `After that, sign in at ${url.origin} with this email.` });
+        try { await sendEmail(env, e, `You're invited to ${appName}`, html, text); }
+        catch (err) { return json({ ok: true, warning: `Account added, but the email didn't send: ${err.message}` }); }
+        return json({ ok: true });
+      }
+      if (path === "/api/account/approve" && request.method === "POST") {
+        const { email } = await body(request);
+        await approveUser(env, email);
+        return json({ ok: true });
+      }
+      if (path === "/api/account/remove" && request.method === "POST") {
+        const { email } = await body(request);
+        await queueStore(env).releaseRep(normEmail(email));
+        await removeUser(env, email);
+        return json({ ok: true });
+      }
+      return json({ error: "Not found" }, 404);
+    } catch (e) {
+      return json({ error: e.message || "Something went wrong." }, 500);
+    }
+  },
+
+  // Every 10 minutes: expired holds go back to the pool and leave the rep's dialer.
+  async scheduled(event, env, ctx) {
+    await queueStore(env).expire();
+    if (env.GHL_TOKEN) await runJobs(env, 20);
+  },
+};

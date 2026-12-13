@@ -1,0 +1,63 @@
+name = "tuple-queue"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+# Only reachable at the custom domain (queue.tupletools.com).
+workers_dev = false
+preview_urls = false
+
+[vars]
+APP_NAME = "Tuple Queue"
+EMAIL_FROM = "Tuple Queue <noreply@tupletools.com>"
+# GHL pipeline name. Blank = whichever pipeline has all 4 stages below.
+GHL_PIPELINE_NAME = ""
+STAGE_EASTERN = "Batch List ET"
+STAGE_CENTRAL = "Batch List CT"
+STAGE_MOUNTAIN = "Batch List MT"
+STAGE_PACIFIC = "Batch List PT"
+# Custom field used to rank leads, best first.
+SCORE_FIELD = "Lead Score"
+# Optional: link for the "Open Manual Actions" button (copy it from your browser in GHL).
+GHL_MANUAL_ACTIONS_URL = ""
+# Leads with any of these tags never go in a queue (comma separated, any case).
+EXCLUDE_TAGS = "do not call,dnc,booked,client,customer,not interested"
+# Google review count that marks a big local player as a whale.
+WHALE_REVIEWS = "800"
+
+# Queue rules
+HOLD_HOURS = "12"            # a queued lead is held for one rep this long
+NO_ANSWER_DAYS = "3"         # no answer or voicemail: back in the pool after this many days
+MAX_TRIES = "5"              # after this many tries with no answer...
+TRIES_REST_DAYS = "30"       # ...the lead rests this many days
+NOT_INTERESTED_DAYS = "90"
+CALLBACK_DAYS = "7"          # a callback stays with the rep this long
+
+# Secrets (Cloudflare dashboard > Worker > Settings > Variables and Secrets, type "Secret"):
+#   SESSION_SECRET      Any long random string
+#   OWNER_EMAIL         The owner's sign-in email
+#   OWNER_NAME          Optional, shown in the top bar
+#   TEAM_CODE           Code reps enter to sign up
+#   RESEND_API_KEY      resend.com API key (password emails)
+#   GHL_TOKEN           GHL sub-account Private Integration token
+#   GHL_LOCATION_ID     GHL sub-account (location) ID
+#   HOOK_KEY            Any long random string; goes on the end of the GHL webhook URL
+#   QUEUE_WORKFLOW_ID   ID of the GHL "Tuple Call Queue" workflow (from its URL)
+
+# Every 10 minutes: expired holds go back to the pool and leave the rep's dialer.
+[triggers]
+crons = ["*/10 * * * *"]
+
+[[durable_objects.bindings]]
+name = "USAGE"
+class_name = "UsageCounter"
+
+[[durable_objects.bindings]]
+name = "ACCOUNTS"
+class_name = "Accounts"
+
+[[durable_objects.bindings]]
+name = "QUEUE"
+class_name = "QueueState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UsageCounter", "Accounts", "QueueState"]

@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#232326">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Queue">
+<title>Tuple Queue</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --red:#c8100f; --red-dark:#a00c0d; --red-soft:#fdf1ee; --orange:#e8641c;
+    --char:#232326; --char2:#2c2c30; --char-line:#3a3a40;
+    --paper:#f6f4f3; --white:#fff; --ink:#18181c; --ink2:#56565e; --muted:#8a8a93; --line:#ece3e1; --line2:#e4e1df;
+    --green:#2f9e5b; --green-soft:#e9f6ee; --amber-soft:#fdf0e7; --radius:14px;
+    --shadow:0 1px 2px rgba(24,24,28,.04), 0 6px 24px rgba(24,24,28,.06);
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; }
+  body { font-family:Inter, system-ui, sans-serif; background:var(--paper); color:var(--ink); font-size:15px; -webkit-font-smoothing:antialiased; }
+  h1, h2, h3, h4 { font-family:Outfit, Inter, sans-serif; letter-spacing:-.01em; }
+  button { font:inherit; cursor:pointer; }
+  a { color:inherit; }
+  .hidden { display:none !important; }
+
+  .hero { position:relative; background:var(--char); color:#fff; overflow:hidden; padding-bottom:74px; padding-top:env(safe-area-inset-top); }
+  .hero .hog { position:absolute; right:-60px; top:-30px; width:400px; opacity:.06; pointer-events:none; }
+  .topbar { position:relative; max-width:860px; margin:0 auto; padding:18px 22px; display:flex; align-items:center; gap:12px; }
+  .topbar img { height:28px; display:block; }
+  .topbar .tag { font-family:Outfit; font-size:13px; font-weight:600; color:#d4d4db; border-left:1px solid var(--char-line); padding-left:12px; letter-spacing:.06em; text-transform:uppercase; }
+  .topbar .spacer { flex:1; }
+  .me { display:flex; align-items:center; gap:6px; font-size:14px; color:#d4d4db; }
+  .avatar { width:32px; height:32px; border-radius:50%; background:var(--red); color:#fff; display:grid; place-items:center; font-weight:600; font-size:13px; }
+  .linkbtn { background:none; border:0; color:#a9a9b3; font-size:13px; padding:6px; white-space:nowrap; } .linkbtn:hover { color:#fff; }
+  .intro { position:relative; max-width:860px; margin:0 auto; padding:10px 22px 0; }
+  .intro h1 { font-size:30px; margin:0 0 6px; font-weight:600; }
+  .intro p { margin:0; color:#a9a9b3; }
+  .wrap { max-width:860px; margin:0 auto; padding:0 22px 60px; }
+  .card { background:var(--white); border:1px solid var(--line2); border-radius:var(--radius); box-shadow:var(--shadow); }
+  .formcard { margin-top:-50px; position:relative; padding:20px; }
+  .label { display:block; font-size:12px; font-weight:600; color:var(--ink2); text-transform:uppercase; letter-spacing:.05em; margin:18px 0 8px; }
+  .label:first-child { margin-top:0; }
+  .label small { text-transform:none; letter-spacing:0; font-weight:500; color:var(--muted); }
+  .seg { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; background:var(--paper); border-radius:12px; padding:4px; gap:4px; }
+  .seg button { border:0; background:transparent; border-radius:9px; color:var(--ink2); font-weight:500; font-size:14px; padding:10px 6px; line-height:1.2; }
+  .seg button small { display:block; font-size:11.5px; color:var(--muted); font-weight:500; margin-top:2px; }
+  .seg button.on { background:#fff; color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.1); font-weight:600; }
+  .seg button.on small { color:var(--red); }
+  .zones { grid-template-columns:repeat(4, 1fr); grid-auto-flow:row; }
+  .sizeRow { display:flex; align-items:center; gap:16px; }
+  .sizeNum { font-family:Outfit; font-size:34px; font-weight:700; min-width:76px; text-align:center; }
+  input[type=range] { flex:1; accent-color:var(--red); height:32px; }
+  .btn { height:50px; padding:0 22px; border-radius:12px; border:0; font-weight:600; display:inline-flex; align-items:center; justify-content:center; gap:8px; white-space:nowrap; text-decoration:none; font-size:15px; }
+  .btn-red { background:var(--red); color:#fff; } .btn-red:hover { background:var(--red-dark); }
+  .btn-line { background:#fff; color:var(--ink); border:1px solid var(--line2); } .btn-line:hover { border-color:#c9c9d1; }
+  .btn-dark { background:var(--char); color:#fff; }
+  .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .btn-sm { height:38px; padding:0 14px; font-size:14px; border-radius:10px; }
+  .btn-wide { width:100%; margin-top:20px; height:56px; font-size:16px; }
+  .hint { font-size:13px; color:var(--muted); line-height:1.45; }
+
+  .status { margin-top:14px; padding:16px 18px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .status .t { flex:1; min-width:200px; }
+  .status b { font-family:Outfit; font-size:17px; display:block; }
+  .status small { color:var(--muted); }
+  .stats { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .pill { background:var(--paper); border-radius:999px; padding:4px 10px; font-size:12.5px; color:var(--ink2); }
+  .pill b { font-family:Inter; font-size:12.5px; display:inline; color:var(--ink); }
+
+  .progress { margin-top:14px; padding:18px; }
+  .bar { height:10px; background:var(--paper); border-radius:999px; overflow:hidden; margin-top:10px; }
+  .bar i { display:block; height:100%; width:0; background:var(--red); transition:width .3s; }
+
+  .result { margin-top:14px; padding:18px; }
+  .result h2 { margin:0 0 4px; font-size:22px; }
+  .notice { margin:12px 0; padding:12px 14px; border-radius:10px; font-size:14px; line-height:1.45; background:var(--amber-soft); color:#9a4310; }
+  .notice.good { background:var(--green-soft); color:var(--green); }
+  .leads { list-style:none; margin:14px 0 0; padding:0; }
+  .leads li { display:flex; align-items:center; gap:12px; padding:11px 0; border-top:1px solid var(--line); }
+  .rank { width:26px; text-align:right; color:var(--muted); font-size:13px; flex:none; }
+  .lead { flex:1; min-width:0; }
+  .lead .nm { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lead .sub { font-size:12.5px; color:var(--muted); margin-top:2px; }
+  .score { flex:none; min-width:44px; height:34px; border-radius:9px; display:grid; place-items:center; font-family:Outfit; font-weight:700; color:#fff; font-size:15px; padding:0 8px; }
+  .gA { background:var(--green); } .gB { background:#5a9e2f; } .gC { background:var(--orange); } .gD { background:#d2420f; } .gN { background:#9a9aa3; }
+  .whale { font-size:11px; background:#e8eefc; color:#2b4fae; border-radius:6px; padding:2px 6px; margin-left:6px; font-weight:600; }
+  .err { color:var(--red); font-size:12px; }
+
+  .toast { opacity:0; position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%) translateY(80px); background:var(--char); color:#fff; padding:12px 18px; border-radius:10px; font-size:14px; transition:transform .25s; z-index:50; max-width:90vw; }
+  .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+  .login { min-height:100vh; display:grid; place-items:center; background:var(--char); position:relative; overflow:hidden; padding:20px; }
+  .login .hog { position:absolute; width:620px; opacity:.05; left:50%; top:50%; transform:translate(-50%,-50%); }
+  .login-card { position:relative; width:100%; max-width:390px; background:#fff; border-radius:18px; padding:34px 30px 28px; box-shadow:0 20px 60px rgba(0,0,0,.35); }
+  .login-card .logo { background:var(--char); border-radius:12px; padding:14px; display:flex; justify-content:center; margin-bottom:22px; }
+  .login-card .logo img { height:30px; }
+  .login-card h2 { margin:0 0 4px; font-size:22px; font-weight:600; }
+  .login-card p { margin:0 0 20px; color:var(--muted); font-size:14px; }
+  .input { width:100%; height:50px; padding:0 14px; border:1px solid var(--line2); border-radius:10px; background:#fff; font:inherit; color:var(--ink); outline:none; margin-bottom:14px; font-size:16px; }
+  .input:focus { border-color:var(--red); box-shadow:0 0 0 3px rgba(200,16,15,.12); }
+  .login-card .btn { width:100%; }
+  .authmsg { color:var(--red); font-size:13.5px; text-align:center; margin-top:12px; min-height:18px; }
+  .authmsg.good { color:var(--green); }
+  .authlink { display:block; margin:6px auto 0; background:none; border:0; color:var(--ink2); font-size:13.5px; text-decoration:underline; text-underline-offset:3px; padding:6px; }
+  .modal-bg { position:fixed; inset:0; background:rgba(24,24,28,.45); display:grid; place-items:center; z-index:40; padding:16px; }
+  .modal { background:#fff; border-radius:16px; padding:22px; width:100%; max-width:560px; max-height:90vh; overflow:auto; box-shadow:0 20px 60px rgba(0,0,0,.3); }
+  .modal h3 { margin:0 0 6px; font-size:20px; } .modal h4 { margin:20px 0 10px; font-size:15px; } .modal p { color:var(--ink2); margin:0 0 10px; }
+  .modal .input { height:44px; margin-bottom:10px; }
+  .modal .acts { display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .urow { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; flex-wrap:wrap; }
+  .urow .who { flex:1; min-width:160px; } .urow small { color:var(--muted); display:block; }
+  table.t { width:100%; border-collapse:collapse; font-size:13.5px; }
+  table.t th, table.t td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  table.t th { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  code { background:var(--paper); padding:2px 6px; border-radius:6px; font-size:13px; }
+  @media (max-width:600px) {
+    .intro h1 { font-size:25px; }
+    .topbar { padding:14px 16px; } .intro { padding:6px 16px 0; } .wrap { padding:0 12px 40px; }
+    .formcard { padding:16px; }
+    #who { display:none; }
+    .seg button { font-size:13px; padding:9px 3px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="login" class="login hidden">
+  <img class="hog" src="/hedgehog.svg" alt="">
+  <div class="login-card">
+    <div class="logo"><img src="/logo-white.png" alt="Tuple"></div>
+    <form id="loginForm" autocomplete="on">
+      <h2>Welcome back</h2>
+      <p>Sign in to Tuple Queue.</p>
+      <input id="email" type="email" class="input" placeholder="Email" autocomplete="username" required>
+      <input id="password" type="password" class="input" placeholder="Password" autocomplete="current-password" required>
+      <button id="loginBtn" class="btn btn-red" type="submit">Sign in</button>
+      <div class="authmsg" id="loginMsg"></div>
+      <button type="button" class="authlink" data-view="forgotForm">Forgot password?</button>
+      <button type="button" class="authlink" data-view="signupForm">New here? Create an account</button>
+    </form>
+    <form id="signupForm" class="hidden" autocomplete="on">
+      <h2>Create an account</h2>
+      <p>Use the team code from your manager.</p>
+      <input id="suCode" class="input" placeholder="Team code" autocomplete="off" required>
+      <input id="suName" class="input" placeholder="First and last name" autocomplete="name" required>
+      <input id="suEmail" type="email" class="input" placeholder="Email" autocomplete="username" required>
+      <input id="suPassword" type="password" class="input" placeholder="Password (10+ characters)" autocomplete="new-password" minlength="10" required>
+      <button id="signupBtn" class="btn btn-red" type="submit">Create account</button>
+      <div class="authmsg" id="signupMsg"></div>
+      <button type="button" class="authlink" data-view="loginForm">Already have an account? Sign in</button>
+    </form>
+    <form id="forgotForm" class="hidden">
+      <h2>Get a password link</h2>
+      <p>Enter your email and we'll send a link to set a new password.</p>
+      <input id="fEmail" type="email" class="input" placeholder="Email" autocomplete="username" required>
+      <button id="forgotBtn" class="btn btn-red" type="submit">Email me a link</button>
+      <div class="authmsg" id="forgotMsg"></div>
+      <button type="button" class="authlink" data-view="loginForm">Back to sign in</button>
+    </form>
+    <form id="resetForm" class="hidden" autocomplete="on">
+      <h2>Choose a password</h2>
+      <p id="resetFor">Set the password you'll sign in with.</p>
+      <input id="rEmail" type="email" autocomplete="username" class="hidden">
+      <input id="rPassword" type="password" class="input" placeholder="New password (10+ characters)" autocomplete="new-password" minlength="10" required>
+      <button id="resetBtn" class="btn btn-red" type="submit">Save password and sign in</button>
+      <div class="authmsg" id="resetMsg"></div>
+    </form>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <section class="hero">
+    <img class="hog" src="/hedgehog.svg" alt="">
+    <div class="topbar">
+      <img src="/logo-white.png" alt="Tuple"><span class="tag">Queue</span>
+      <div class="spacer"></div>
+      <div class="me"><div class="avatar" id="avatar"></div><span id="who"></span>
+        <button class="linkbtn hidden" id="teamBtn">Team</button>
+        <button class="linkbtn" id="acctBtn">Account</button>
+        <button class="linkbtn" id="logout">Log out</button></div>
+    </div>
+    <div class="intro">
+      <h1>Build your call queue</h1>
+      <p>The best-fit businesses go straight into your GHL dialer, highest Lead Score first.</p>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="card formcard">
+      <span class="label">Time zone <small>· their local time now</small></span>
+      <div class="seg zones" id="zones"></div>
+
+      <span class="label">How many leads</span>
+      <div class="sizeRow"><div class="sizeNum" id="sizeNum">50</div><input type="range" id="size" min="10" max="200" step="10" value="50" aria-label="Batch size"></div>
+
+      <span class="label">Trade</span>
+      <div class="seg" id="trade">
+        <button data-v="all" class="on">All</button><button data-v="roofing">Roofing</button><button data-v="plumbing">Plumbing</button><button data-v="hvac">HVAC</button>
+      </div>
+
+      <span class="label">Big brands <small>· franchises like Roto-Rooter</small></span>
+      <div class="seg" id="whales">
+        <button data-v="skip" class="on">Skip them</button><button data-v="include">Include</button><button data-v="only">Chase a whale</button>
+      </div>
+
+      <button class="btn btn-red btn-wide" id="buildBtn">Build my queue</button>
+      <div class="hint" style="margin-top:10px" id="buildHint"></div>
+    </div>
+
+    <div class="card status hidden" id="statusCard">
+      <div class="t"><b id="stTitle"></b><small id="stSub"></small>
+        <div class="stats" id="stStats"></div></div>
+      <a class="btn btn-dark btn-sm hidden" id="ghlLink" target="_blank" rel="noopener">Open Manual Actions</a>
+      <button class="btn btn-line btn-sm hidden" id="releaseBtn">Release my queue</button>
+    </div>
+
+    <div class="card progress hidden" id="progress">
+      <b id="pgText">Working...</b>
+      <div class="bar"><i id="pgBar"></i></div>
+    </div>
+
+    <div class="card result hidden" id="result"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let ME = null;
+const sel = { zone: localStorage.getItem("tq_zone") || "", trade: "all", whales: "skip" };
+const ZONE_TZ = { Eastern: "America/New_York", Central: "America/Chicago", Mountain: "America/Denver", Pacific: "America/Los_Angeles" };
+const LABELS = { booked: "Booked", dnc: "Do not call", bad: "Bad number", not_interested: "Not interested", callback: "Callback", voicemail: "Voicemail", no_answer: "No answer", connected: "Talked" };
+
+function toast(msg, ms = 3400) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), ms); }
+
+async function api(path, data, ms = 90000) {
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(path, data === undefined ? { signal: ctl.signal } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data), signal: ctl.signal });
+    const out = await res.json().catch(() => ({}));
+    if (res.status === 401 && path !== "/api/login") { showLogin(); throw new Error("Please sign in again."); }
+    if (!res.ok) throw new Error(out.error || `Error ${res.status}`);
+    return out;
+  } catch (e) { if (e.name === "AbortError") throw new Error("That took too long. Try again."); throw e; }
+  finally { clearTimeout(timer); }
+}
+
+function showLogin() { $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
+function view(id) {
+  ["loginForm", "forgotForm", "resetForm", "signupForm"].forEach(f => $(f).classList.toggle("hidden", f !== id));
+  document.querySelectorAll(".authmsg").forEach(m => { m.textContent = ""; m.classList.remove("good"); });
+}
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { if (b.dataset.view === "forgotForm") $("fEmail").value = $("email").value; view(b.dataset.view); });
+async function busy(btn, label, fn) { const old = btn.textContent; btn.disabled = true; btn.textContent = label; try { await fn(); } finally { btn.disabled = false; btn.textContent = old; } }
+$("loginForm").onsubmit = e => { e.preventDefault(); busy($("loginBtn"), "Signing in...", async () => {
+  try { await api("/api/login", { email: $("email").value, password: $("password").value, remember: true }); $("password").value = ""; start(); }
+  catch (err) { $("loginMsg").textContent = err.message; }
+}); };
+$("forgotForm").onsubmit = e => { e.preventDefault(); busy($("forgotBtn"), "Sending...", async () => {
+  try { await api("/api/forgot", { email: $("fEmail").value }); $("forgotMsg").classList.add("good"); $("forgotMsg").textContent = "If that email has an account, a link is on its way. Check your inbox (and spam)."; }
+  catch (err) { $("forgotMsg").classList.remove("good"); $("forgotMsg").textContent = err.message; }
+}); };
+$("signupForm").onsubmit = e => { e.preventDefault(); busy($("signupBtn"), "Creating...", async () => {
+  try { await api("/api/signup", { code: $("suCode").value, name: $("suName").value, email: $("suEmail").value, password: $("suPassword").value });
+    $("suPassword").value = ""; toast("Account created. You're signed in."); start(); }
+  catch (err) { $("signupMsg").textContent = err.message; }
+}); };
+let resetToken = null;
+$("resetForm").onsubmit = e => { e.preventDefault(); busy($("resetBtn"), "Saving...", async () => {
+  try { await api("/api/reset", { token: resetToken, password: $("rPassword").value }); history.replaceState(null, "", "/"); toast("Password saved. You're signed in."); start(); }
+  catch (err) { $("resetMsg").textContent = err.message; }
+}); };
+async function startReset(token) {
+  resetToken = token; showLogin(); view("resetForm");
+  try { const r = await api("/api/reset-check", { token }); $("rEmail").value = r.email; $("resetFor").textContent = `Set the password for ${r.email}.`; }
+  catch (err) { history.replaceState(null, "", "/"); view("forgotForm"); $("forgotMsg").textContent = err.message; }
+}
+$("logout").onclick = async () => { await api("/api/logout", {}).catch(() => {}); location.href = "/"; };
+
+function confirmBox(title, text, okLabel = "Continue") {
+  return new Promise(resolve => {
+    const bg = document.createElement("div"); bg.className = "modal-bg";
+    bg.innerHTML = `<div class="modal"><h3>${esc(title)}</h3><p>${esc(text)}</p><div class="acts"><button class="btn btn-line btn-sm" data-a="0">Cancel</button><button class="btn btn-red btn-sm" data-a="1">${esc(okLabel)}</button></div></div>`;
+    bg.onclick = e => { const a = e.target.dataset?.a; if (a !== undefined || e.target === bg) { bg.remove(); resolve(a === "1"); } };
+    document.body.appendChild(bg);
+  });
+}
+function modal(html) {
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal">${html}<div class="acts"><button class="btn btn-line btn-sm" data-close>Done</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.addEventListener("click", e => { if (e.target === bg || e.target.dataset.close !== undefined) bg.remove(); });
+  return bg;
+}
+
+// ---- Form ----
+function localTime(zone) { return new Intl.DateTimeFormat("en-US", { timeZone: ZONE_TZ[zone], hour: "numeric", minute: "2-digit" }).format(new Date()); }
+function drawZones() {
+  $("zones").innerHTML = ME.zones.map(z => `<button data-v="${z.zone}" class="${sel.zone === z.zone ? "on" : ""}">${z.zone}<small>${localTime(z.zone)}</small></button>`).join("");
+  $("zones").querySelectorAll("button").forEach(b => b.onclick = () => { sel.zone = b.dataset.v; localStorage.setItem("tq_zone", sel.zone); drawZones(); });
+}
+setInterval(() => ME && drawZones(), 60000);
+function segPick(id, key) {
+  $(id).querySelectorAll("button").forEach(b => b.onclick = () => { sel[key] = b.dataset.v; $(id).querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); });
+}
+segPick("trade", "trade"); segPick("whales", "whales");
+const savedSize = localStorage.getItem("tq_size"); if (savedSize) $("size").value = savedSize;
+$("sizeNum").textContent = $("size").value;
+$("size").oninput = () => { $("sizeNum").textContent = $("size").value; localStorage.setItem("tq_size", $("size").value); };
+
+function fmtTime(t) { return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", weekday: "short" }).format(new Date(t)); }
+function drawStatus(s) {
+  const has = s.held > 0;
+  $("statusCard").classList.remove("hidden");
+  $("stTitle").textContent = has ? `${s.held} lead${s.held === 1 ? "" : "s"} in your queue` : "Your queue is empty";
+  $("stSub").textContent = has ? `${s.zone || ""} · held for you until ${fmtTime(s.until)}, then they go back to the team` : "Build one above. Leads you don't call go back to the team after a while.";
+  const t = s.today || {};
+  const pills = [["Calls today", t.calls || 0], ["Booked", t.booked || 0], ["Callbacks", s.callbacks || 0]];
+  $("stStats").innerHTML = pills.map(([l, v]) => `<span class="pill">${l} <b>${v}</b></span>`).join("");
+  $("releaseBtn").classList.toggle("hidden", !has);
+}
+async function refreshStatus() { try { drawStatus(await api("/api/queue/status")); } catch {} }
+
+function progress(text, frac) { $("progress").classList.remove("hidden"); $("pgText").textContent = text; $("pgBar").style.width = `${Math.round(frac * 100)}%`; }
+
+async function runCleanup(label) {
+  for (let i = 0; i < 30; i++) {
+    const r = await api("/api/queue/cleanup", {});
+    if (!r.ran) break;
+    progress(label, 0.2);
+  }
+}
+
+$("buildBtn").onclick = () => busy($("buildBtn"), "Building...", async () => {
+  if (!sel.zone) return toast("Pick a time zone first.");
+  const size = Number($("size").value);
+  $("result").classList.add("hidden");
+  try {
+    progress(`Finding the best ${size} leads in ${sel.zone}...`, 0.05);
+    const r = await api("/api/queue/build", { zone: sel.zone, size, trade: sel.trade, whales: sel.whales });
+    if (r.released) { progress("Clearing your old leads out of the dialer...", 0.1); await runCleanup("Clearing your old leads out of the dialer..."); }
+    const todo = r.leads.filter(l => l.isNew).map(l => l.id);
+    const errors = {};
+    for (let i = 0; i < todo.length; i += 12) {
+      progress(`Sending to your dialer: ${Math.min(i, todo.length)} of ${todo.length}`, 0.15 + 0.85 * (i / Math.max(1, todo.length)));
+      const chunk = todo.slice(i, i + 12);
+      try {
+        const out = await api("/api/queue/push", { ids: chunk });
+        out.results.filter(x => !x.ok).forEach(x => errors[x.id] = x.note);
+      } catch (err) { chunk.forEach(id => errors[id] = err.message); }
+    }
+    progress(`Sent ${todo.length - Object.keys(errors).length} of ${todo.length}`, 1);
+    setTimeout(() => $("progress").classList.add("hidden"), 800);
+    drawResult(r, errors);
+    refreshStatus();
+  } catch (err) {
+    $("progress").classList.add("hidden");
+    toast(err.message, 6000);
+  }
+});
+
+function gradeClass(g, s) { const L = String(g || "").toUpperCase(); if ("ABCD".includes(L) && L) return "g" + L; if (s == null) return "gN"; return s >= 75 ? "gA" : s >= 55 ? "gB" : s >= 35 ? "gC" : "gD"; }
+function drawResult(r, errors) {
+  const sent = r.leads.length - Object.keys(errors).length;
+  const short = r.found < r.asked;
+  const tradeTxt = r.trade === "all" ? "" : ` ${r.trade}`;
+  let notes = "";
+  if (short) notes += `<div class="notice">Only ${r.found} of the ${r.asked} you asked for are open right now in ${esc(r.zone)}${tradeTxt}. ${r.blocked.held ? `${r.blocked.held} are in other reps' queues. ` : ""}${r.blocked.resting ? `${r.blocked.resting} were called in the last few days. ` : ""}Try another time zone, or ask for more leads to be pulled.</div>`;
+  else notes += `<div class="notice good">Your ${r.found} best ${esc(r.zone)}${tradeTxt} leads are on their way to Manual Actions in GHL, best first.</div>`;
+  if (Object.keys(errors).length) notes += `<div class="notice">${Object.keys(errors).length} couldn't be sent to GHL and went back to the pool: ${esc(Object.values(errors)[0])}</div>`;
+  if (r.released) notes += `<div class="hint" style="margin-bottom:8px">${r.released} older lead${r.released === 1 ? "" : "s"} from your last queue went back to the team.</div>`;
+  if (r.poolTruncated) notes += `<div class="hint">This zone has a very big list. The top of the first ${r.poolTotal.toLocaleString()} were used.</div>`;
+  $("result").innerHTML = `<h2>${sent} lead${sent === 1 ? "" : "s"} ready to dial</h2>
+    <div class="hint">Open GHL, go to Conversations, then Manual Actions, and press play. Log an outcome after each call so the lead goes to the right place.</div>
+    ${notes}
+    <ul class="leads">${r.leads.map(l => `<li><span class="rank">${l.rank}</span>
+      <div class="lead"><div class="nm">${esc(l.name)}${l.whale ? `<span class="whale">${esc(l.whale)}</span>` : ""}</div>
+      <div class="sub">${esc([l.city, l.state].filter(Boolean).join(", "))}${l.reviews != null ? ` · ${l.reviews} reviews` : ""}${l.rating ? ` · ${l.rating}★` : ""}${l.website ? "" : " · no website"}${errors[l.id] ? ` · <span class="err">not sent</span>` : ""}</div></div>
+      <span class="score ${gradeClass(l.grade, l.score)}" title="Lead Score">${l.score ?? "–"}</span></li>`).join("")}</ul>`;
+  $("result").classList.remove("hidden");
+  $("result").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+$("releaseBtn").onclick = async () => {
+  if (!(await confirmBox("Release your queue?", "Every lead you haven't called goes back to the team and leaves your Manual Actions.", "Release"))) return;
+  busy($("releaseBtn"), "Releasing...", async () => {
+    try { const r = await api("/api/queue/release", {}); await runCleanup("Clearing your dialer..."); $("progress").classList.add("hidden"); toast(`${r.released} leads went back to the team.`); $("result").classList.add("hidden"); refreshStatus(); }
+    catch (err) { toast(err.message); }
+  });
+};
+
+// ---- Owner: team view ----
+$("teamBtn").onclick = async () => {
+  const bg = modal(`<h3>Team today</h3><div id="tm" class="hint">Loading...</div><h4>Setup check</h4><div id="ck" class="hint">Checking GHL...</div>`);
+  try {
+    const s = await api("/api/admin/stats");
+    const cols = ["calls", "booked", "callback", "not_interested", "voicemail", "no_answer"];
+    bg.querySelector("#tm").innerHTML = (s.reps.length ? `<table class="t"><tr><th>Rep</th>${cols.map(c => `<th>${c === "calls" ? "Calls" : LABELS[c]}</th>`).join("")}</tr>
+      ${s.reps.map(r => `<tr><td>${esc(r.name || r.email)}</td>${cols.map(c => `<td>${r[c] || 0}</td>`).join("")}</tr>`).join("")}</table>` : "<p>No calls logged yet today.</p>")
+      + `<div class="stats" style="margin-top:12px">${[["In queues", s.pool.held], ["Resting", s.pool.resting], ["Callbacks", s.pool.callbacks], ["Booked", s.pool.booked], ["Removed", s.pool.removed]].map(([l, v]) => `<span class="pill">${l} <b>${v}</b></span>`).join("")}</div>`;
+  } catch (err) { bg.querySelector("#tm").textContent = err.message; }
+  try {
+    const c = await api("/api/admin/check");
+    const ok = v => v ? "✅" : "❌";
+    bg.querySelector("#ck").innerHTML = `${ok(c.pipeline)} Pipeline: ${esc(c.pipeline || "not found")}<br>${Object.entries(c.stages).map(([z, n]) => `${ok(n)} ${z}: ${esc(n || "stage not found")}`).join("<br>")}<br>${ok(c.scoreField)} Lead Score field<br>${ok(c.workflowId)} Queue workflow ID set (clears old leads from dialers)<br>${ok(c.hookKey)} Call outcome webhook key set`;
+  } catch (err) { bg.querySelector("#ck").textContent = err.message; }
+};
+
+$("acctBtn").onclick = () => {
+  const bg = modal(`<h3>Account</h3><p>${esc(ME.name)} · ${esc(ME.email)}</p>
+    <p class="hint">Your GHL queue tag: <code>${esc(ME.tag)}</code></p>
+    <h4>Change password</h4>
+    <form id="cpForm"><input type="email" autocomplete="username" value="${esc(ME.email)}" class="hidden">
+      <input id="cpCur" type="password" class="input" placeholder="Current password" autocomplete="current-password" required>
+      <input id="cpNew" type="password" class="input" placeholder="New password (10+ characters)" autocomplete="new-password" required>
+      <button class="btn btn-red btn-sm" id="cpBtn" style="width:100%">Save new password</button><div class="authmsg" id="cpMsg"></div></form>
+    ${ME.role === "admin" ? `<h4>Reps</h4><p class="hint">Each rep's tag needs a matching branch in the GHL queue workflow.</p><div id="ulist" class="hint">Loading...</div>
+    <form id="invForm" style="margin-top:14px"><div class="two"><input id="invName" class="input" placeholder="First and last name"><input id="invEmail" type="email" class="input" placeholder="Email" required></div>
+      <button class="btn btn-line btn-sm" id="invBtn" style="width:100%">Invite (they get an email to set a password)</button><div class="authmsg" id="invMsg"></div></form>` : ""}`);
+  bg.querySelector("#cpForm").onsubmit = e => { e.preventDefault(); busy(bg.querySelector("#cpBtn"), "Saving...", async () => {
+    const m = bg.querySelector("#cpMsg"); m.classList.remove("good");
+    try { await api("/api/account/password", { current: bg.querySelector("#cpCur").value, password: bg.querySelector("#cpNew").value }); m.classList.add("good"); m.textContent = "Saved. Other devices are signed out."; }
+    catch (err) { m.textContent = err.message; }
+  }); };
+  if (ME.role !== "admin") return;
+  const loadUsers = async () => {
+    const { users } = await api("/api/account/users");
+    bg.querySelector("#ulist").innerHTML = users.map(u => `<div class="urow"><div class="who">${esc(u.name)}<small>${esc(u.email)} · tag <code>${esc(u.queueTag || "set on first sign-in")}</code>${u.hasPassword ? "" : " · invite pending"}</small></div>
+      <button class="btn btn-line btn-sm" data-tag="${esc(u.email)}" data-cur="${esc(u.queueTag || "")}">Change tag</button>
+      ${u.role === "admin" ? "" : `<button class="btn btn-line btn-sm" data-rm="${esc(u.email)}">Remove access</button>`}</div>`).join("");
+    bg.querySelectorAll("[data-tag]").forEach(b => b.onclick = async () => {
+      const t = prompt("New queue tag (must start with 'queue ')", b.dataset.cur || "queue ");
+      if (!t) return;
+      try { await api("/api/account/tag", { email: b.dataset.tag, tag: t }); toast("Tag saved. Update the GHL workflow branch to match."); loadUsers(); } catch (err) { toast(err.message); }
+    });
+    bg.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
+      if (!(await confirmBox("Remove access?", `${b.dataset.rm} is signed out right away and their queue goes back to the team.`, "Remove access"))) return;
+      await api("/api/account/remove", { email: b.dataset.rm }); loadUsers();
+    });
+  };
+  loadUsers();
+  bg.querySelector("#invForm").onsubmit = e => { e.preventDefault(); busy(bg.querySelector("#invBtn"), "Inviting...", async () => {
+    const m = bg.querySelector("#invMsg"); m.classList.remove("good");
+    try { const r = await api("/api/account/invite", { email: bg.querySelector("#invEmail").value, name: bg.querySelector("#invName").value }); m.classList.add("good"); m.textContent = r.warning || "Invite sent."; loadUsers(); }
+    catch (err) { m.textContent = err.message; }
+  }); };
+};
+
+async function start() {
+  try { ME = await api("/api/me"); } catch { return showLogin(); }
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  $("who").textContent = ME.name; $("avatar").textContent = (ME.name || "?").slice(0, 1).toUpperCase();
+  $("teamBtn").classList.toggle("hidden", ME.role !== "admin");
+  if (ME.manualActionsUrl) { $("ghlLink").href = ME.manualActionsUrl; $("ghlLink").classList.remove("hidden"); }
+  const r = ME.rules;
+  $("buildHint").textContent = `Leads are held for you for ${r.holdHours} hours. No answer: back to the team in ${r.noAnswerDays} days. Building a new queue swaps out the leads you haven't called.`;
+  drawZones(); drawStatus(ME.status);
+}
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+const resetParam = new URLSearchParams(location.search).get("reset");
+if (resetParam) startReset(resetParam); else start();
+</script>
+</body>
+</html>
