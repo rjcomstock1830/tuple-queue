@@ -31,6 +31,9 @@
   a { color:inherit; }
   .hidden { display:none !important; }
   /* iPhone home screen app: a plain dark strip behind the clock; nothing draws under it. */
+  /* iPhone tints the area under Safari's bottom bar from what sits at the screen edge: keep it the light page color
+     while the app is showing (the sign-in screen stays dark). */
+  @media screen { body:has(#app:not(.hidden))::after { content:""; position:fixed; left:0; right:0; bottom:0; height:2px; background:var(--paper); z-index:2147483647; pointer-events:none; } }
   .notch { position:fixed; top:0; left:0; right:0; height:env(safe-area-inset-top); background:var(--char); z-index:100; }
 
   .hero { position:relative; background:var(--char); color:#fff; overflow:hidden; padding-bottom:74px; padding-top:env(safe-area-inset-top); }
@@ -96,8 +99,8 @@
   .whale { font-size:11px; background:#e8eefc; color:#2b4fae; border-radius:6px; padding:2px 6px; margin-left:6px; font-weight:600; }
   .err { color:var(--red); font-size:12px; }
 
-  .toast { opacity:0; position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%) translateY(80px); background:var(--char); color:#fff; padding:12px 18px; border-radius:10px; font-size:14px; transition:transform .25s; z-index:50; max-width:90vw; }
-  .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  .toast { opacity:0; position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%) translateY(80px); background:var(--char); color:#fff; padding:12px 18px; border-radius:10px; font-size:14px; transition:transform .25s; z-index:50; max-width:90vw; visibility:hidden; }
+  .toast.show { visibility:visible; opacity:1; transform:translateX(-50%) translateY(0); }
 
   .login { min-height:100vh; min-height:100dvh; display:grid; place-items:center; align-content:center; background:var(--char); position:relative; overflow:hidden; padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom)); }
   .login .hog { position:absolute; width:620px; opacity:.05; left:50%; top:50%; transform:translate(-50%,-50%); }
