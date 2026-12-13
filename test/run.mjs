@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { writeFileSync, rmSync } from "node:fs";
 import { start, log } from "./fake-ghl.mjs";
+import { outcomeOf } from "../src/outcomes.js";
 
 const FAKE = 8788;
 let PORT = 8790;
@@ -84,6 +85,8 @@ await runWorker(12, async () => {
   ok(log.untags.length - before >= 39 && log.workflow.length >= 39, `released leads untagged + removed from workflow (${log.untags.length - before})`);
 
   // Call outcomes
+  // GHL disposition names in the Tuple sub-account
+  for (const [name, want] of [["No Answer","no_answer"],["Voicemail","voicemail"],["Follow Up","callback"],["Requested Appointment","booked"],["Not Interested","not_interested"],["Incorrect Number","bad"],["Do Not Call","dnc"]]) ok(outcomeOf(name) === want, `disposition "${name}" maps to ${want}`);
   const target = B.leads[0].id;
   r = await a("/api/hook/outcome?key=wrong", { contact_id: target, customData: { outcome: "No Answer" } });
   ok(r.status === 403, "webhook with wrong key refused");
