@@ -11,6 +11,8 @@ About 30 minutes. Do the GHL steps first, then Cloudflare.
 Settings > Phone System > Voice > Custom Dispositions. The Tuple sub-account uses these seven (names matter, case doesn't):
 No Answer · Voicemail · Follow Up (callback) · Requested Appointment (booked) · Not Interested · Incorrect Number (bad number) · Do Not Call
 
+Follow Up keeps the lead with that rep for 2 days (CALLBACK_DAYS), then anyone can call it. Real follow-up should be a booked appointment.
+
 ## 3. Queue workflow: "Tuple Call Queue"
 1. Automation > Workflows > Create from scratch. Name it "Tuple Call Queue".
 2. Add one trigger per rep: Contact Tag > Tag Added > tag is `queue josh` (each rep's tag is in Tuple Queue > Account).

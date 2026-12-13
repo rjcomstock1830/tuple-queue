@@ -5,17 +5,8 @@ import { DurableObject } from "cloudflare:workers";
 
 const DAY = 86400000, HOUR = 3600000;
 
-export function rules(env) {
-  const n = (v, d) => (Number.isFinite(Number(v)) && v !== "" && v != null ? Number(v) : d);
-  return {
-    holdHours: n(env.HOLD_HOURS, 12),
-    noAnswerDays: n(env.NO_ANSWER_DAYS, 3),
-    maxTries: n(env.MAX_TRIES, 5),
-    triesRestDays: n(env.TRIES_REST_DAYS, 30),
-    notInterestedDays: n(env.NOT_INTERESTED_DAYS, 90),
-    callbackDays: n(env.CALLBACK_DAYS, 7),
-  };
-}
+import { rules } from "./rules.js";
+export { rules };
 
 import { outcomeOf, OUTCOME_LABELS } from "./outcomes.js";
 export { outcomeOf, OUTCOME_LABELS };

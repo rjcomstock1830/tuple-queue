@@ -18,7 +18,7 @@ Live at queue.tupletools.com (Cloudflare Worker, deploys from `main`). Setup: [S
 | NO_ANSWER_DAYS | 3 |
 | MAX_TRIES / TRIES_REST_DAYS | 5 / 30 |
 | NOT_INTERESTED_DAYS | 90 |
-| CALLBACK_DAYS | 7 |
+| CALLBACK_DAYS | 2 |
 | WHALE_REVIEWS | 800 |
 
 Big-brand names live in `src/brands.js`.
