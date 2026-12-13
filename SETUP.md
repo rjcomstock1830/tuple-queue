@@ -8,8 +8,8 @@ About 30 minutes. Do the GHL steps first, then Cloudflare.
 3. Copy the token (GHL_TOKEN). Your Location ID is under Settings > Business Profile (GHL_LOCATION_ID, same as the lead builder's).
 
 ## 2. Call outcomes (dispositions)
-Settings > Phone System > Voice > Call Dispositions. Make these six (names matter, case doesn't):
-Booked · Callback · Not Interested · No Answer · Voicemail · Do Not Call
+Settings > Phone System > Voice > Custom Dispositions. The Tuple sub-account uses these seven (names matter, case doesn't):
+No Answer · Voicemail · Follow Up (callback) · Requested Appointment (booked) · Not Interested · Incorrect Number (bad number) · Do Not Call
 
 ## 3. Queue workflow: "Tuple Call Queue"
 1. Automation > Workflows > Create from scratch. Name it "Tuple Call Queue".
@@ -20,7 +20,7 @@ Booked · Callback · Not Interested · No Answer · Voicemail · Do Not Call
 6. Copy the workflow ID from the browser address bar (the long id after /workflow/). That's QUEUE_WORKFLOW_ID.
 
 ## 4. Outcome workflow: "Tuple Call Outcomes"
-1. New workflow. Trigger: Call Status (or Call Details), filter Custom Disposition is any of the six.
+1. New workflow. Trigger: Call Status (or Call Details), filter Custom Disposition is any of the seven.
 2. Action: If/Else on Custom Disposition, one branch per outcome.
 3. In each branch: Webhook, method POST, URL `https://queue.tupletools.com/api/hook/outcome?key=YOUR_HOOK_KEY`.
    Custom Data: `contact_id` = `{{contact.id}}`, `outcome` = the branch's outcome name (for example `No Answer`).
