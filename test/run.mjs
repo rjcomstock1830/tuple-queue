@@ -3,6 +3,8 @@ import { spawn } from "node:child_process";
 import { writeFileSync, rmSync } from "node:fs";
 import { start, log } from "./fake-ghl.mjs";
 import { outcomeOf } from "../src/outcomes.js";
+import { rules } from "../src/rules.js";
+import { readFileSync } from "node:fs";
 
 const FAKE = 8788;
 let PORT = 8790;
@@ -86,6 +88,8 @@ await runWorker(12, async () => {
 
   // Call outcomes
   // GHL disposition names in the Tuple sub-account
+  ok(rules({}).callbackDays === 2, "Follow Up hold defaults to 2 days");
+  ok(/CALLBACK_DAYS = "2"/.test(readFileSync("wrangler.toml", "utf8")), "wrangler.toml sets CALLBACK_DAYS to 2");
   for (const [name, want] of [["No Answer","no_answer"],["Voicemail","voicemail"],["Follow Up","callback"],["Requested Appointment","booked"],["Not Interested","not_interested"],["Incorrect Number","bad"],["Do Not Call","dnc"]]) ok(outcomeOf(name) === want, `disposition "${name}" maps to ${want}`);
   const target = B.leads[0].id;
   r = await a("/api/hook/outcome?key=wrong", { contact_id: target, customData: { outcome: "No Answer" } });
