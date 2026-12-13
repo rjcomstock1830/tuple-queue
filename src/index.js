@@ -248,8 +248,10 @@ export default {
     try {
       if (path === "/api/me") {
         const stages = stageNames(env);
+        // Rolling 30-day session: every time the app opens, the clock restarts.
+        const renewed = await sessionFor(env, await getUser(env, rep.email), true);
         return json({ name: rep.name, email: rep.email, role: rep.role, tag: rep.tag, rules: rules(env), manualActionsUrl: env.GHL_MANUAL_ACTIONS_URL || "", zones: ZONES.map(z => ({ zone: z, stage: stages[z] })),
-          status: await queueStore(env).repStatus(rep.email) });
+          status: await queueStore(env).repStatus(rep.email) }, 200, { "Set-Cookie": renewed });
       }
       if (path === "/api/queue/build" && request.method === "POST") return json(await buildQueue(env, rep, await body(request)));
       if (path === "/api/queue/push" && request.method === "POST") {

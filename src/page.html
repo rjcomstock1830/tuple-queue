@@ -30,6 +30,8 @@
   button { font:inherit; cursor:pointer; }
   a { color:inherit; }
   .hidden { display:none !important; }
+  /* iPhone home screen app: a plain dark strip behind the clock; nothing draws under it. */
+  .notch { position:fixed; top:0; left:0; right:0; height:env(safe-area-inset-top); background:var(--char); z-index:100; }
 
   .hero { position:relative; background:var(--char); color:#fff; overflow:hidden; padding-bottom:74px; padding-top:env(safe-area-inset-top); }
   .hero .hog { position:absolute; right:-60px; top:-30px; width:400px; opacity:.06; pointer-events:none; }
@@ -97,7 +99,7 @@
   .toast { opacity:0; position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%) translateY(80px); background:var(--char); color:#fff; padding:12px 18px; border-radius:10px; font-size:14px; transition:transform .25s; z-index:50; max-width:90vw; }
   .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
 
-  .login { min-height:100vh; display:grid; place-items:center; background:var(--char); position:relative; overflow:hidden; padding:20px; }
+  .login { min-height:100vh; min-height:100dvh; display:grid; place-items:center; align-content:center; background:var(--char); position:relative; overflow:hidden; padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom)); }
   .login .hog { position:absolute; width:620px; opacity:.05; left:50%; top:50%; transform:translate(-50%,-50%); }
   .login-card { position:relative; width:100%; max-width:390px; background:#fff; border-radius:18px; padding:34px 30px 28px; box-shadow:0 20px 60px rgba(0,0,0,.35); }
   .login-card .logo { background:var(--char); border-radius:12px; padding:14px; display:flex; justify-content:center; margin-bottom:22px; }
@@ -132,6 +134,7 @@
 </style>
 </head>
 <body>
+<div class="notch"></div>
 
 <div id="login" class="login hidden">
   <img class="hog" src="/hedgehog.svg" alt="">
@@ -140,8 +143,8 @@
     <form id="loginForm" autocomplete="on">
       <h2>Welcome back</h2>
       <p>Sign in to Tuple Queue.</p>
-      <input id="email" type="email" class="input" placeholder="Email" autocomplete="username" required>
-      <input id="password" type="password" class="input" placeholder="Password" autocomplete="current-password" required>
+      <input id="email" name="email" type="email" class="input" placeholder="Email" autocomplete="username" required>
+      <input id="password" name="password" type="password" class="input" placeholder="Password" autocomplete="current-password" required>
       <button id="loginBtn" class="btn btn-red" type="submit">Sign in</button>
       <div class="authmsg" id="loginMsg"></div>
       <button type="button" class="authlink" data-view="forgotForm">Forgot password?</button>
@@ -152,8 +155,8 @@
       <p>Use the team code from your manager.</p>
       <input id="suCode" class="input" placeholder="Team code" autocomplete="off" required>
       <input id="suName" class="input" placeholder="First and last name" autocomplete="name" required>
-      <input id="suEmail" type="email" class="input" placeholder="Email" autocomplete="username" required>
-      <input id="suPassword" type="password" class="input" placeholder="Password (10+ characters)" autocomplete="new-password" minlength="10" required>
+      <input id="suEmail" name="email" type="email" class="input" placeholder="Email" autocomplete="username" required>
+      <input id="suPassword" name="new-password" type="password" class="input" placeholder="Password (10+ characters)" autocomplete="new-password" minlength="10" required>
       <button id="signupBtn" class="btn btn-red" type="submit">Create account</button>
       <div class="authmsg" id="signupMsg"></div>
       <button type="button" class="authlink" data-view="loginForm">Already have an account? Sign in</button>

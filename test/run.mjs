@@ -53,6 +53,8 @@ await runWorker(12, async () => {
   ok(r.status === 400, "wrong team code refused");
   await b("/api/signup", { code: "hog", name: "Josh Smith", email: "js@test.com", password: "password1234" });
   const meA = await a("/api/me"), meB = await b("/api/me");
+  const raw = await fetch(`http://127.0.0.1:${PORT}/api/me`, { headers: { Cookie: (await (async () => { const r = await fetch(`http://127.0.0.1:${PORT}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "josh@test.com", password: "password1234" }) }); return r.headers.get("set-cookie").split(";")[0]; })()) } });
+  ok(/Max-Age=2592000/.test(raw.headers.get("set-cookie") || ""), "opening the app renews the 30-day session");
   ok(meA.tag === "queue josh" && meB.tag === "queue josh s", `unique queue tags (${meA.tag}, ${meB.tag})`);
 
   const A = await build(a, { zone: "Eastern", size: 60, whales: "skip" });
