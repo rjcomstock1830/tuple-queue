@@ -14,7 +14,7 @@ function unb64(s) { return decodeURIComponent(escape(atob(s))); }
 
 export async function sessionFor(env, user, remember) {
   const days = remember ? 30 : 1;
-  const payload = b64(JSON.stringify({ email: user.email, ver: user.ver || 1, exp: Date.now() + days * 86400000 }));
+  const payload = b64(JSON.stringify({ email: user.email, ver: user.ver || 1, rem: !!remember, exp: Date.now() + days * 86400000 }));
   const token = `${payload}.${await hmac(env.SESSION_SECRET, payload)}`;
   const maxAge = remember ? `; Max-Age=${days * 86400}` : "";
   return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax${maxAge}`;
@@ -43,5 +43,5 @@ export async function currentRep(request, env) {
   if (!data.exp || data.exp < Date.now()) return null;
   const user = await getUser(env, data.email);
   if (!user || !user.hash || user.approved === false || (user.ver || 1) !== data.ver) return null;
-  return { name: user.name, email: user.email, role: user.role };
+  return { name: user.name, email: user.email, role: user.role, remember: data.rem !== false };
 }

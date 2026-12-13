@@ -248,8 +248,8 @@ export default {
     try {
       if (path === "/api/me") {
         const stages = stageNames(env);
-        // Rolling 30-day session: every time the app opens, the clock restarts.
-        const renewed = await sessionFor(env, await getUser(env, rep.email), true);
+        // Rolling session: every time the app opens, the clock restarts (30 days if "Keep me signed in" was on).
+        const renewed = await sessionFor(env, await getUser(env, rep.email), rep.remember);
         return json({ name: rep.name, email: rep.email, role: rep.role, tag: rep.tag, rules: rules(env), manualActionsUrl: env.GHL_MANUAL_ACTIONS_URL || "", zones: ZONES.map(z => ({ zone: z, stage: stages[z] })),
           status: await queueStore(env).repStatus(rep.email) }, 200, { "Set-Cookie": renewed });
       }
@@ -273,7 +273,7 @@ export default {
         const problem = passwordProblem(password);
         if (problem) return json({ error: problem }, 400);
         const user = await setPassword(env, rep.email, password);
-        return json({ ok: true }, 200, { "Set-Cookie": await sessionFor(env, user, true) });
+        return json({ ok: true }, 200, { "Set-Cookie": await sessionFor(env, user, rep.remember) });
       }
 
       // ---- Owner only ----

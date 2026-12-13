@@ -112,6 +112,8 @@
   .input { width:100%; height:50px; padding:0 14px; border:1px solid var(--line2); border-radius:10px; background:#fff; font:inherit; color:var(--ink); outline:none; margin-bottom:14px; font-size:16px; }
   .input:focus { border-color:var(--red); box-shadow:0 0 0 3px rgba(200,16,15,.12); }
   .login-card .btn { width:100%; }
+  .remember { display:flex; align-items:center; gap:8px; font-size:13.5px; color:var(--ink2); margin:0 0 14px; cursor:pointer; }
+  .remember input { width:18px; height:18px; accent-color:var(--red); margin:0; }
   .authmsg { color:var(--red); font-size:13.5px; text-align:center; margin-top:12px; min-height:18px; }
   .authmsg.good { color:var(--green); }
   .authlink { display:block; margin:6px auto 0; background:none; border:0; color:var(--ink2); font-size:13.5px; text-decoration:underline; text-underline-offset:3px; padding:6px; }
@@ -148,6 +150,7 @@
       <p>Sign in to Tuple Queue.</p>
       <input id="email" name="email" type="email" class="input" placeholder="Email" autocomplete="username" required>
       <input id="password" name="password" type="password" class="input" placeholder="Password" autocomplete="current-password" required>
+      <label class="remember"><input type="checkbox" id="remember" checked> Keep me signed in for 30 days</label>
       <button id="loginBtn" class="btn btn-red" type="submit">Sign in</button>
       <div class="authmsg" id="loginMsg"></div>
       <button type="button" class="authlink" data-view="forgotForm">Forgot password?</button>
@@ -270,7 +273,7 @@ function view(id) {
 document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { if (b.dataset.view === "forgotForm") $("fEmail").value = $("email").value; view(b.dataset.view); });
 async function busy(btn, label, fn) { const old = btn.textContent; btn.disabled = true; btn.textContent = label; try { await fn(); } finally { btn.disabled = false; btn.textContent = old; } }
 $("loginForm").onsubmit = e => { e.preventDefault(); busy($("loginBtn"), "Signing in...", async () => {
-  try { await api("/api/login", { email: $("email").value, password: $("password").value, remember: true }); $("password").value = ""; start(); }
+  try { await api("/api/login", { email: $("email").value, password: $("password").value, remember: $("remember").checked }); $("password").value = ""; start(); }
   catch (err) { $("loginMsg").textContent = err.message; }
 }); };
 $("forgotForm").onsubmit = e => { e.preventDefault(); busy($("forgotBtn"), "Sending...", async () => {
