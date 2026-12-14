@@ -35,9 +35,18 @@
      while the app is showing (the sign-in screen stays dark). */
   @media screen { body:has(#app:not(.hidden))::after { content:""; position:fixed; left:0; right:0; bottom:0; height:2px; background:var(--paper); z-index:2147483647; pointer-events:none; } }
   .notch { position:fixed; top:0; left:0; right:0; height:env(safe-area-inset-top); background:var(--char); z-index:100; }
+  html { background:var(--char); }
+  #app { background:var(--paper); min-height:100vh; min-height:100dvh; }
+  /* Installed iPhone app: the page scrolls inside #app instead of the window, so iOS never blurs the top,
+     and the light page color runs to the bottom edge with room for the home bar. */
+  @media screen and (display-mode: standalone) {
+    html, body { height:100%; overflow:hidden; }
+    #app { height:100%; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding-bottom:env(safe-area-inset-bottom); }
+  }
 
   .hero { position:relative; background:var(--char); color:#fff; overflow:hidden; padding-bottom:74px; padding-top:env(safe-area-inset-top); }
-  .hero .hog { position:absolute; right:-60px; top:-30px; width:400px; opacity:.06; pointer-events:none; }
+  .hero .hog { position:absolute; right:-60px; top:calc(env(safe-area-inset-top, 0px) - 30px); width:400px; opacity:.06; pointer-events:none; }
+  @media (max-width:640px) { .hero .hog { display:none; } }
   .topbar { position:relative; max-width:860px; margin:0 auto; padding:18px 22px; display:flex; align-items:center; gap:12px; }
   .topbar img { height:28px; display:block; }
   .topbar .tag { font-family:Outfit; font-size:13px; font-weight:600; color:#d4d4db; border-left:1px solid var(--char-line); padding-left:12px; letter-spacing:.06em; text-transform:uppercase; }
