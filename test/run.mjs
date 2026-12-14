@@ -119,6 +119,9 @@ await runWorker(12, async () => {
   ok(r.released === 30 && (await a("/api/queue/status")).held === 0, `release my queue (${r.released})`);
   ok((await a("/api/admin/stats")).status === 403, "reps can't see admin");
 
+  // Owner tries to sign up first: gets a set-password email instead of an error (and isn't signed in)
+  r = await o("/api/signup", { code: "hog", name: "Rog", email: "owner@test.com", password: "password1234" });
+  ok(r.emailed && /reset=/.test(log.emails.at(-1)?.text || "") && (await o("/api/me")).status === 401, "owner sign-up sends a set-password link instead of 'already has an account'");
   // Owner signs in via emailed link
   await o("/api/forgot", { email: "owner@test.com" });
   const link = log.emails.at(-1)?.text.match(/reset=([0-9a-f]{64})/)?.[1];

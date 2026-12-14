@@ -210,7 +210,19 @@ export default {
       if (await tooManyLinks(env, ip)) return json({ error: "Too many tries. Wait 15 minutes and try again." }, 429);
       if (!env.TEAM_CODE) return json({ error: "Sign-up isn't open yet. Ask your manager for an invite." }, 400);
       if (String(code || "").trim().toLowerCase() !== String(env.TEAM_CODE).trim().toLowerCase()) { await noteFailure(env, ip); return json({ error: "That team code isn't right. Ask your manager for it." }, 400); }
-      if (await getUser(env, e)) return json({ error: "That email already has an account. Sign in, or use Forgot password." }, 400);
+      const existing = await getUser(env, e);
+      // An account that exists but has no password yet (the owner, or someone invited): email a set-password
+      // link instead of letting a team code claim it.
+      if (existing && !existing.hash) {
+        const token = await makeToken(env, e, 30);
+        const { html, text } = linkEmail({ appName, heading: "Set your password",
+          body: `Your ${appName} account is ready. Click the button to choose your password. The link works once and expires in 30 minutes.`,
+          button: "Set password", url: `${url.origin}/?reset=${token}`, note: "If you didn't ask for this, you can ignore this email." });
+        try { await sendEmail(env, e, `Set your ${appName} password`, html, text); }
+        catch (err) { return json({ error: err.message }, 500); }
+        return json({ emailed: true, message: "You already have an account here. We just emailed you a link to set your password." });
+      }
+      if (existing) return json({ error: "That email already has an account. Sign in, or use Forgot password." }, 400);
       await addUser(env, e, name, { approved: true });
       const user = await setPassword(env, e, password);
       if (env.OWNER_EMAIL && env.RESEND_API_KEY) {
