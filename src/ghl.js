@@ -15,7 +15,7 @@ export async function ghl(env, path, opts = {}) {
       },
     });
     // GHL allows 100 calls per 10 seconds. Back off once and retry on a rate limit.
-    if (res.status === 429 && attempt < 2) { await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); continue; }
+    if ((res.status === 429 || res.status >= 502) && attempt < 3) { await new Promise(r => setTimeout(r, 1200 * (attempt + 1) + Math.random() * 800)); continue; }
     const data = await res.json().catch(() => ({}));
     return { ok: res.ok, status: res.status, data };
   }
@@ -77,17 +77,20 @@ function fieldValue(contact, id) {
 
 // Every open, unowned lead sitting in one time zone's Batch List stage.
 // Pages of 500 with searchAfter. Stops at maxPages to stay inside Cloudflare's per-request limit.
-export async function fetchPool(env, setup, zone, maxPages = 20) {
+export async function fetchPool(env, setup, zone, maxPages = 20, ownerId = null) {
   const stage = setup.stages[zone];
   if (!setup.pipeline || !stage) throw new Error(`Can't find the "${stageNames(env)[zone]}" stage in GHL.`);
   const out = [];
   let searchAfter = null, pages = 0, total = null;
+  const seen = new Set();
   while (pages < maxPages) {
     const body = {
       locationId: env.GHL_LOCATION_ID,
       pageLimit: 500,
       filters: [
-        { field: "assignedTo", operator: "not_exists" },
+        // Unowned leads, plus this rep's own queued leads (so rebuilding keeps the best of them).
+        ownerId ? { group: "OR", filters: [{ field: "assignedTo", operator: "not_exists" }, { field: "assignedTo", operator: "eq", value: ownerId }] }
+          : { field: "assignedTo", operator: "not_exists" },
         { field: "opportunities", operator: "nested", value: [
           { field: "pipelineId", operator: "eq", value: setup.pipeline.id },
           { field: "pipelineStageId", operator: "eq", value: stage.id },
@@ -102,7 +105,7 @@ export async function fetchPool(env, setup, zone, maxPages = 20) {
     pages++;
     const list = r.data.contacts || [];
     if (total == null) total = r.data.total ?? null;
-    for (const c of list) out.push(slim(c, setup.fields));
+    for (const c of list) if (!seen.has(c.id)) { seen.add(c.id); out.push(slim(c, setup.fields)); } // GHL can repeat a contact across pages
     if (list.length < 500) break;
     searchAfter = list[list.length - 1].searchAfter;
     if (!searchAfter) break;
@@ -119,6 +122,7 @@ function slim(c, f) {
     phone: c.phone || "",
     website: c.website || "",
     tags: (c.tags || []).map(t => String(t).toLowerCase()),
+    owner: c.assignedTo || null,
     dnd: !!c.dnd,
     score: n(fieldValue(c, f.score)),
     grade: fieldValue(c, f.grade) || "",
@@ -127,11 +131,16 @@ function slim(c, f) {
   };
 }
 
+export const queueTag = env => String(env.QUEUE_TAG || "call queue").toLowerCase();
+
 export const addTag = (env, id, tag) =>
   ghl(env, `/contacts/${encodeURIComponent(id)}/tags`, { method: "POST", body: JSON.stringify({ tags: [tag] }) });
 
 export const removeTag = (env, id, tag) =>
   ghl(env, `/contacts/${encodeURIComponent(id)}/tags`, { method: "DELETE", body: JSON.stringify({ tags: [tag] }) });
+
+const setOwner = (env, id, userId) =>
+  ghl(env, `/contacts/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ assignedTo: userId }) });
 
 // Pulls the contact out of the queue workflow, which clears its waiting Manual Call.
 export async function leaveWorkflow(env, id) {
@@ -139,10 +148,61 @@ export async function leaveWorkflow(env, id) {
   return ghl(env, `/contacts/${encodeURIComponent(id)}/workflow/${encodeURIComponent(env.QUEUE_WORKFLOW_ID)}`, { method: "DELETE" });
 }
 
-// Takes a lead out of a rep's dialer: removes the rep's queue tag and pulls it from the workflow.
-export async function unqueue(env, id, tag) {
-  const [t, w] = await Promise.all([removeTag(env, id, tag), leaveWorkflow(env, id)]);
-  // A contact that was deleted in GHL counts as done.
-  const gone = r => r.ok || r.status === 404 || r.status === 400;
-  return gone(t) && gone(w);
+// GHL users, matched to Queue accounts by email. Cached 10 minutes.
+let USERS = null, USERS_AT = 0;
+export async function ghlUsers(env, fresh = false) {
+  if (!fresh && USERS && Date.now() - USERS_AT < 600000) return USERS;
+  const r = await ghl(env, `/users/?locationId=${encodeURIComponent(env.GHL_LOCATION_ID)}`);
+  if (!r.ok) throw new Error(`GHL users: ${r.data?.message || r.status}. The GHL token needs the "View Users" scope.`);
+  USERS = (r.data.users || []).filter(u => !u.deleted).map(u => ({ id: u.id, email: String(u.email || "").toLowerCase(), name: u.name || [u.firstName, u.lastName].filter(Boolean).join(" ") }));
+  USERS_AT = Date.now();
+  return USERS;
+}
+
+// Puts a lead in a rep's dialer: the rep becomes the contact owner, then the queue tag starts the
+// GHL workflow, whose Manual Call goes to the contact owner. One workflow serves every rep.
+export async function enqueue(env, id, userId) {
+  const o = await setOwner(env, id, userId);
+  if (!o.ok) return o;
+  return addTag(env, id, queueTag(env));
+}
+
+const gone = r => r.ok || r.status === 404 || r.status === 400 || r.status === 422;
+
+// Does the contact have a live appointment? Then it was booked, and its owner stays.
+async function hasAppointment(env, id) {
+  const r = await ghl(env, `/contacts/${encodeURIComponent(id)}/appointments`);
+  if (!r.ok) return false;
+  const list = r.data.events || r.data.appointments || [];
+  const cutoff = Date.now() - 86400000;
+  return list.some(e => !/cancel|invalid|noshow|no_show/i.test(String(e.appointmentStatus || e.status || "")) && Date.parse(e.startTime || e.start_time || 0) > cutoff);
+}
+
+// Takes a lead out of a rep's dialer. Job flags: removeTag (tag + workflow), clearOwner (only if the
+// owner is still that rep and there's no booked appointment). Returns { ok, booked }.
+export async function unqueue(env, id, job) {
+  let contact = null;
+  if (job.clearOwner) {
+    const c = await ghl(env, `/contacts/${encodeURIComponent(id)}`);
+    if (c.status === 404 || c.status === 400) return { ok: true };
+    if (!c.ok) return { ok: false };
+    contact = c.data.contact || {};
+  }
+  let ok = true;
+  if (job.removeTag !== false) {
+    const [t, w] = await Promise.all([removeTag(env, id, queueTag(env)), leaveWorkflow(env, id)]);
+    ok = gone(t) && gone(w);
+  }
+  if (job.clearOwner && contact && job.user && contact.assignedTo === job.user) {
+    if (await hasAppointment(env, id)) return { ok, booked: true };
+    const o = await setOwner(env, id, null);
+    ok = ok && gone(o);
+  }
+  return { ok };
+}
+
+// Re-runs the workflow for a lead (remove + add the tag), owner = holder.
+export async function requeue(env, id, userId) {
+  await Promise.all([removeTag(env, id, queueTag(env)), leaveWorkflow(env, id)]);
+  return enqueue(env, id, userId);
 }

@@ -1,8 +1,10 @@
 // Fake GHL + Resend for local tests. Holds 600 Eastern leads, 30 Central.
 import http from "node:http";
 const STAGES = { Eastern: "st-et", Central: "st-ct", Mountain: "st-mt", Pacific: "st-pt" };
-export const log = { tags: [], untags: [], workflow: [], emails: [], searches: [] };
-const contacts = [];
+export const log = { tags: [], untags: [], workflow: [], emails: [], searches: [], owners: [] };
+export const appts = {}; // contactId -> [{ startTime, appointmentStatus }]
+export const USERS = [{ id: "u-josh", email: "josh@test.com", name: "Josh Richmond" }, { id: "u-js", email: "js@test.com", name: "Josh Smith" }, { id: "u-mac", email: "mac@test.com", name: "Mac Tapia" }, { id: "u-ort", email: "ort@test.com", name: "Ort Kelley" }, { id: "u-rog", email: "owner@test.com", name: "Roger" }];
+export const contacts = [];
 const brands = ["Roto-Rooter Plumbing", "Mr. Rooter of Akron", "One Hour Heating & Air"];
 for (let i = 0; i < 600; i++) contacts.push({ id: `et${i}`, companyName: i < 3 ? brands[i] : `Eastern Biz ${i}${i % 3 === 0 ? " Roofing" : i % 3 === 1 ? " Plumbing" : " HVAC"}`,
   phone: i === 10 ? "" : `+1555000${String(i).padStart(4, "0")}`, city: "Akron", state: "OH",
@@ -22,19 +24,31 @@ export function start(port) {
         if (u.pathname === "/opportunities/pipelines") return send(res, 200, { pipelines: [{ id: "p1", name: "Sales Pipeline", stages: [
           { id: "st-et", name: "Batch List ET" }, { id: "st-ct", name: "Batch List CT" }, { id: "st-mt", name: "Batch List MT" }, { id: "st-pt", name: "Batch List PT" }] }] });
         if (/\/locations\/.+\/customFields/.test(u.pathname)) return send(res, 200, { customFields: [{ id: "cf-score", name: "Lead Score" }, { id: "cf-rev", name: "Review Count" }] });
+        if (u.pathname === "/users/") return send(res, 200, { users: USERS });
         if (u.pathname === "/contacts/search") {
           log.searches.push(body);
           const nested = body.filters.find(f => f.field === "opportunities").value;
           const stage = nested.find(f => f.field === "pipelineStageId").value;
-          let list = contacts.filter(c => c.stage === stage && !c.assignedTo);
+          const own = body.filters.find(f => f.group === "OR");
+          const allowed = c => !c.assignedTo || (own && own.filters.some(f => f.operator === "eq" && f.value === c.assignedTo));
+          let list = contacts.filter(c => c.stage === stage && allowed(c));
           const start = body.searchAfter ? Number(body.searchAfter[0]) + 1 : 0;
           const page = list.slice(start, start + body.pageLimit).map((c, k) => ({ ...c, searchAfter: [start + k] }));
           return send(res, 200, { contacts: page, total: list.length });
         }
         let m;
+        if ((m = u.pathname.match(/^\/contacts\/([^/]+)\/appointments$/))) return send(res, 200, { events: appts[m[1]] || [] });
+        if ((m = u.pathname.match(/^\/contacts\/([^/]+)$/))) {
+          const c = contacts.find(x => x.id === m[1]);
+          if (!c) return send(res, 404, { message: "not found" });
+          if (req.method === "PUT") { c.assignedTo = body.assignedTo ?? undefined; log.owners.push({ id: c.id, to: body.assignedTo }); }
+          return send(res, 200, { contact: c });
+        }
         if ((m = u.pathname.match(/^\/contacts\/([^/]+)\/tags$/))) {
           if (m[1] === "et50") return send(res, 422, { message: "Contact locked" });
           (req.method === "POST" ? log.tags : log.untags).push({ id: m[1], tags: body.tags });
+          const c = contacts.find(x => x.id === m[1]);
+          if (c) c.tags = req.method === "POST" ? [...new Set([...c.tags, ...body.tags])] : c.tags.filter(t => !body.tags.includes(t));
           return send(res, 200, { tags: body.tags });
         }
         if ((m = u.pathname.match(/^\/contacts\/([^/]+)\/workflow\/([^/]+)$/))) { log.workflow.push(m[1]); return send(res, 200, { succeded: true }); }

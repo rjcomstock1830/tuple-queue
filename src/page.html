@@ -374,13 +374,18 @@ $("buildBtn").onclick = () => busy($("buildBtn"), "Building...", async () => {
     if (r.released) { progress("Clearing your old leads out of the dialer...", 0.1); await runCleanup("Clearing your old leads out of the dialer..."); }
     const todo = r.leads.filter(l => l.isNew).map(l => l.id);
     const errors = {};
-    for (let i = 0; i < todo.length; i += 12) {
+    for (let i = 0; i < todo.length; i += 5) {
       progress(`Sending to your dialer: ${Math.min(i, todo.length)} of ${todo.length}`, 0.15 + 0.85 * (i / Math.max(1, todo.length)));
-      const chunk = todo.slice(i, i + 12);
-      try {
-        const out = await api("/api/queue/push", { ids: chunk });
-        out.results.filter(x => !x.ok).forEach(x => errors[x.id] = x.note);
-      } catch (err) { chunk.forEach(id => errors[id] = err.message); }
+      const chunk = todo.slice(i, i + 5);
+      // One retry for a dropped connection (sending the same leads twice is safe).
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const out = await api("/api/queue/push", { ids: chunk });
+          chunk.forEach(id => delete errors[id]);
+          out.results.filter(x => !x.ok).forEach(x => errors[x.id] = x.note);
+          break;
+        } catch (err) { chunk.forEach(id => errors[id] = err.message); if (/sign in/i.test(err.message)) break; await new Promise(r => setTimeout(r, 1500)); }
+      }
     }
     progress(`Sent ${todo.length - Object.keys(errors).length} of ${todo.length}`, 1);
     setTimeout(() => $("progress").classList.add("hidden"), 800);
@@ -398,7 +403,8 @@ function drawResult(r, errors) {
   const short = r.found < r.asked;
   const tradeTxt = r.trade === "all" ? "" : ` ${r.trade}`;
   let notes = "";
-  if (short) notes += `<div class="notice">Only ${r.found} of the ${r.asked} you asked for are open right now in ${esc(r.zone)}${tradeTxt}. ${r.blocked.held ? `${r.blocked.held} are in other reps' queues. ` : ""}${r.blocked.resting ? `${r.blocked.resting} were called in the last few days. ` : ""}Try another time zone, or ask for more leads to be pulled.</div>`;
+  if (r.found === 0) notes += `<div class="notice">No open leads right now in ${esc(r.zone)}${tradeTxt}. ${r.blocked.held ? `${r.blocked.held} are in other reps' queues. ` : ""}${r.blocked.resting ? `${r.blocked.resting} were called in the last few days. ` : ""}Try another time zone or trade, or ask for more leads to be pulled.</div>`;
+  else if (short) notes += `<div class="notice">Only ${r.found} of the ${r.asked} you asked for are open right now in ${esc(r.zone)}${tradeTxt}. ${r.blocked.held ? `${r.blocked.held} are in other reps' queues. ` : ""}${r.blocked.resting ? `${r.blocked.resting} were called in the last few days. ` : ""}Try another time zone, or ask for more leads to be pulled.</div>`;
   else notes += `<div class="notice good">Your ${r.found} best ${esc(r.zone)}${tradeTxt} leads are on their way to Manual Actions in GHL, best first.</div>`;
   if (Object.keys(errors).length) notes += `<div class="notice">${Object.keys(errors).length} couldn't be sent to GHL and went back to the pool: ${esc(Object.values(errors)[0])}</div>`;
   if (r.released) notes += `<div class="hint" style="margin-bottom:8px">${r.released} older lead${r.released === 1 ? "" : "s"} from your last queue went back to the team.</div>`;
@@ -435,19 +441,19 @@ $("teamBtn").onclick = async () => {
   try {
     const c = await api("/api/admin/check");
     const ok = v => v ? "✅" : "❌";
-    bg.querySelector("#ck").innerHTML = `${ok(c.pipeline)} Pipeline: ${esc(c.pipeline || "not found")}<br>${Object.entries(c.stages).map(([z, n]) => `${ok(n)} ${z}: ${esc(n || "stage not found")}`).join("<br>")}<br>${ok(c.scoreField)} Lead Score field<br>${ok(c.workflowId)} Queue workflow ID set (clears old leads from dialers)<br>${ok(c.hookKey)} Call outcome webhook key set`;
+    bg.querySelector("#ck").innerHTML = `${ok(c.pipeline)} Pipeline: ${esc(c.pipeline || "not found")}<br>${Object.entries(c.stages).map(([z, n]) => `${ok(n)} ${z}: ${esc(n || "stage not found")}`).join("<br>")}<br>${ok(c.scoreField)} Lead Score field<br>${ok(c.workflowId)} Queue workflow ID set (clears old leads from dialers)<br>${ok(c.hookKey)} Call outcome webhook key set<br>${ok(typeof c.ghlUsers === "number")} GHL users: ${typeof c.ghlUsers === "number" ? `${c.ghlUsers} found` : esc(c.ghlUsers)}<br>Queue workflow trigger tag: <code>${esc(c.queueTag)}</code>`;
   } catch (err) { bg.querySelector("#ck").textContent = err.message; }
 };
 
 $("acctBtn").onclick = () => {
   const bg = modal(`<h3>Account</h3><p>${esc(ME.name)} · ${esc(ME.email)}</p>
-    <p class="hint">Your GHL queue tag: <code>${esc(ME.tag)}</code></p>
+
     <h4>Change password</h4>
     <form id="cpForm"><input type="email" autocomplete="username" value="${esc(ME.email)}" class="hidden">
       <input id="cpCur" type="password" class="input" placeholder="Current password" autocomplete="current-password" required>
       <input id="cpNew" type="password" class="input" placeholder="New password (10+ characters)" autocomplete="new-password" required>
       <button class="btn btn-red btn-sm" id="cpBtn" style="width:100%">Save new password</button><div class="authmsg" id="cpMsg"></div></form>
-    ${ME.role === "admin" ? `<h4>Reps</h4><p class="hint">Each rep's tag needs a matching branch in the GHL queue workflow.</p><div id="ulist" class="hint">Loading...</div>
+    ${ME.role === "admin" ? `<h4>Reps</h4><p class="hint">Leads go to each rep's GHL user. Reps are matched by email automatically; pick a GHL user only if their emails differ.</p><div id="ulist" class="hint">Loading...</div>
     <form id="invForm" style="margin-top:14px"><div class="two"><input id="invName" class="input" placeholder="First and last name"><input id="invEmail" type="email" class="input" placeholder="Email" required></div>
       <button class="btn btn-line btn-sm" id="invBtn" style="width:100%">Invite (they get an email to set a password)</button><div class="authmsg" id="invMsg"></div></form>` : ""}`);
   bg.querySelector("#cpForm").onsubmit = e => { e.preventDefault(); busy(bg.querySelector("#cpBtn"), "Saving...", async () => {
@@ -457,14 +463,13 @@ $("acctBtn").onclick = () => {
   }); };
   if (ME.role !== "admin") return;
   const loadUsers = async () => {
-    const { users } = await api("/api/account/users");
-    bg.querySelector("#ulist").innerHTML = users.map(u => `<div class="urow"><div class="who">${esc(u.name)}<small>${esc(u.email)} · tag <code>${esc(u.queueTag || "set on first sign-in")}</code>${u.hasPassword ? "" : " · invite pending"}</small></div>
-      <button class="btn btn-line btn-sm" data-tag="${esc(u.email)}" data-cur="${esc(u.queueTag || "")}">Change tag</button>
+    const { users, ghlUsers } = await api("/api/account/users");
+    const opts = cur => `<option value="">${ghlUsers.length ? "Match by email" : "GHL users not loaded"}</option>` + ghlUsers.map(g => `<option value="${esc(g.id)}" ${g.id === cur ? "selected" : ""}>${esc(g.name || g.email)}</option>`).join("");
+    bg.querySelector("#ulist").innerHTML = users.map(u => `<div class="urow"><div class="who">${esc(u.name)}<small>${esc(u.email)} · GHL: ${u.ghlName ? esc(u.ghlName) : u.ghlMatch ? `${esc(u.ghlMatch)} (same email)` : '<b style="color:var(--red)">no GHL user with this email</b>'}${u.hasPassword ? "" : " · invite pending"}</small></div>
+      <select class="input" style="height:38px;width:auto;margin:0;font-size:14px" data-ghl="${esc(u.email)}">${opts(u.ghlUserId)}</select>
       ${u.role === "admin" ? "" : `<button class="btn btn-line btn-sm" data-rm="${esc(u.email)}">Remove access</button>`}</div>`).join("");
-    bg.querySelectorAll("[data-tag]").forEach(b => b.onclick = async () => {
-      const t = prompt("New queue tag (must start with 'queue ')", b.dataset.cur || "queue ");
-      if (!t) return;
-      try { await api("/api/account/tag", { email: b.dataset.tag, tag: t }); toast("Tag saved. Update the GHL workflow branch to match."); loadUsers(); } catch (err) { toast(err.message); }
+    bg.querySelectorAll("[data-ghl]").forEach(sel => sel.onchange = async () => {
+      try { await api("/api/account/ghl-user", { email: sel.dataset.ghl, ghlUserId: sel.value }); toast("Saved."); loadUsers(); } catch (err) { toast(err.message); }
     });
     bg.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
       if (!(await confirmBox("Remove access?", `${b.dataset.rm} is signed out right away and their queue goes back to the team.`, "Remove access"))) return;

@@ -8,7 +8,7 @@ export class Accounts extends DurableObject {
   async removeUser(email) { await this.ctx.storage.delete("user:" + email); }
   async listUsers() {
     const m = await this.ctx.storage.list({ prefix: "user:" });
-    return [...m.values()].map(u => ({ email: u.email, name: u.name, role: u.role, hasPassword: !!u.hash, approved: u.approved !== false, createdAt: u.createdAt, queueTag: u.queueTag || "" }));
+    return [...m.values()].map(u => ({ email: u.email, name: u.name, role: u.role, hasPassword: !!u.hash, approved: u.approved !== false, createdAt: u.createdAt, queueTag: u.queueTag || "", ghlUserId: u.ghlUserId || "" }));
   }
   async putToken(id, data) { await this.ctx.storage.put("tok:" + id, data); }
   async takeToken(id) {
@@ -104,6 +104,15 @@ export async function setQueueTag(env, email, tag) {
   const clash = (await s.listUsers()).find(x => x.queueTag === t && x.email !== u.email);
   if (clash) throw new Error(`${clash.name} already uses that tag.`);
   u.queueTag = t;
+  return s.putUser(u);
+}
+
+// The rep's GHL user id (the Manual Call goes to the contact owner, so this is who gets the lead).
+export async function setGhlUser(env, email, ghlUserId) {
+  const s = store(env);
+  const u = await s.getUser(normEmail(email));
+  if (!u) throw new Error("No account for that email.");
+  u.ghlUserId = ghlUserId || "";
   return s.putUser(u);
 }
 

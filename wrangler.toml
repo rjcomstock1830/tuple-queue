@@ -14,6 +14,8 @@ STAGE_EASTERN = "Batch List ET"
 STAGE_CENTRAL = "Batch List CT"
 STAGE_MOUNTAIN = "Batch List MT"
 STAGE_PACIFIC = "Batch List PT"
+# Tag that starts the GHL "Tuple Call Queue" workflow (Manual Call goes to the contact owner = the rep).
+QUEUE_TAG = "call queue"
 # Custom field used to rank leads, best first.
 SCORE_FIELD = "Lead Score"
 # Optional: link for the "Open Manual Actions" button (copy it from your browser in GHL).
@@ -42,9 +44,9 @@ CALLBACK_DAYS = "2"          # a Follow Up stays with the rep this long, then an
 #   HOOK_KEY            Any long random string; goes on the end of the GHL webhook URL
 #   QUEUE_WORKFLOW_ID   ID of the GHL "Tuple Call Queue" workflow (from its URL)
 
-# Every 10 minutes: expired holds go back to the pool and leave the rep's dialer.
+# Every 2 minutes: expired holds go back to the pool and leave the rep's dialer.
 [triggers]
-crons = ["*/10 * * * *"]
+crons = ["*/2 * * * *"]
 
 [[durable_objects.bindings]]
 name = "USAGE"

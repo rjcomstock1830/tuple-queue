@@ -7,9 +7,9 @@ Live at queue.tupletools.com (Cloudflare Worker, deploys from `main`). Setup: [S
 ## How it works
 1. Rep picks a time zone, batch size (10 to 200), trade and whether to include big brands.
 2. The Worker searches GHL for open, unowned leads in that zone's Batch List stage, drops anything held by another rep, resting, booked or marked do-not-call, and sorts by Lead Score.
-3. Each lead gets the rep's queue tag (for example `queue josh`) in rank order. The GHL "Tuple Call Queue" workflow turns that tag into a Manual Call for that rep.
+3. Each lead, in rank order, gets the rep as contact owner plus the tag `call queue`. The single GHL "Tuple Call Queue" workflow turns that tag into a Manual Call, which goes to the contact owner. Reps are matched to GHL users by email, so a new rep needs no workflow change.
 4. After each call the rep picks an outcome in the GHL dialer. A GHL workflow posts it to `/api/hook/outcome`, which releases the hold and applies the rest period.
-5. Every 10 minutes a cron job sends expired holds back to the pool and pulls them out of the rep's dialer.
+5. Every 2 minutes a cron job sends expired holds back to the pool: tag off, out of the workflow, owner cleared. The owner is never cleared on a booked lead, a lead with a live appointment, a Follow Up still on hold, or a lead someone else now owns.
 
 ## Rules (wrangler.toml)
 | Setting | Default |

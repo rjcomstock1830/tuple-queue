@@ -1,10 +1,10 @@
 // Tuple Queue: a standalone Cloudflare Worker (queue.tupletools.com).
 // Reps build a call queue from GHL's time-zone Batch List stages, ranked by Lead Score.
 import { login, logoutCookie, currentRep, sessionFor } from "./auth.js";
-import { getUser, setPassword, addUser, approveUser, removeUser, listUsers, makeToken, useToken, peekToken, checkPassword, passwordProblem, normEmail, validEmail, setQueueTag, queueTagFor } from "./accounts.js";
+import { getUser, setPassword, addUser, approveUser, removeUser, listUsers, makeToken, useToken, peekToken, checkPassword, passwordProblem, normEmail, validEmail, setQueueTag, queueTagFor, setGhlUser } from "./accounts.js";
 import { sendEmail, linkEmail } from "./email.js";
 import { isLocked, noteFailure, tooManyLinks } from "./usage.js";
-import { loadSetup, fetchPool, addTag, unqueue, stageNames, ZONES } from "./ghl.js";
+import { loadSetup, fetchPool, enqueue, unqueue, requeue, ghlUsers, stageNames, ZONES } from "./ghl.js";
 import { isWhale } from "./brands.js";
 import { queueStore, rules, outcomeOf, OUTCOME_LABELS } from "./queue.js";
 import PAGE from "./page.html";
@@ -57,13 +57,30 @@ self.addEventListener("fetch", e => {
 });`;
 
 // Runs GHL tag removals waiting in the store (released, expired or called leads).
+// A few at a time, to stay well under GHL's 100 calls per 10 seconds.
+async function eachLimited(list, n, fn) {
+  const q = [...list];
+  await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => { while (q.length) await fn(q.shift()); }));
+}
+async function finishJobs(env, store, jobs) {
+  const done = [], failed = [];
+  await eachLimited(jobs, 4, async j => {
+    const r = await unqueue(env, j.id, j).catch(() => ({ ok: false }));
+    if (r.booked) await store.markBooked(j.id);
+    (r.ok ? done : failed).push(j);
+  });
+  const again = await store.jobsDone(done, failed);
+  // Leads grabbed again while their removal was running: put them back in the holder's dialer.
+  for (const r of again) if (r.user) await requeue(env, r.id, r.user).catch(() => {});
+  return { done: done.length, failed: failed.length };
+}
 async function runJobs(env, limit, tag = null) {
   const store = queueStore(env);
-  const jobs = await store.pendingJobs(limit, tag);
-  const done = [];
-  await Promise.all(jobs.map(async j => { if (await unqueue(env, j.id, j.tag).catch(() => false)) done.push(j); }));
-  if (done.length) await store.jobsDone(done);
-  return { ran: jobs.length, done: done.length, left: await store.jobCount() };
+  let jobs = await store.pendingJobs(limit, tag);
+  // Nothing of this rep's left: help clear everyone else's.
+  if (!jobs.length && tag) jobs = await store.pendingJobs(limit);
+  const r = await finishJobs(env, store, jobs);
+  return { ran: jobs.length, done: r.done, left: await store.jobCount() };
 }
 
 async function buildQueue(env, rep, input) {
@@ -78,7 +95,11 @@ async function buildQueue(env, rep, input) {
 
   const setup = await loadSetup(env);
   if (!setup.fields.score) throw new Error('Can\'t find the "Lead Score" custom field in GHL.');
-  const pool = await fetchPool(env, setup, zone, Number(env.MAX_SEARCH_PAGES || 15));
+  const store = queueStore(env);
+  // Expired holds go back first, so their leads show up in this search.
+  await store.expire();
+  await runJobs(env, 2);
+  const pool = await fetchPool(env, setup, zone, Number(env.MAX_SEARCH_PAGES || 15), rep.user);
 
   const exclude = String(env.EXCLUDE_TAGS || "do not call,dnc,booked,client,customer,not interested").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
   const skipped = { noPhone: 0, excluded: 0, trade: 0, whales: 0, ungraded: 0 };
@@ -97,8 +118,8 @@ async function buildQueue(env, rep, input) {
   // Best first: Lead Score high to low, ungraded last, then fewer reviews (more room to help).
   candidates.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (a.reviews ?? 0) - (b.reviews ?? 0) || a.name.localeCompare(b.name));
 
-  const store = queueStore(env);
-  const r = await store.claim({ email: rep.email, name: rep.name, tag: rep.tag, zone }, candidates.map(c => c.id), size, rules(env));
+  const r = await store.claim({ email: rep.email, name: rep.name, tag: rep.tag, user: rep.user, zone }, candidates.map(c => c.id), size, rules(env),
+    candidates.filter(c => c.owner === rep.user).map(c => c.id));
   const byId = new Map(candidates.map(c => [c.id, c]));
   const fresh = new Set(r.fresh);
   return {
@@ -120,23 +141,23 @@ async function buildQueue(env, rep, input) {
 
 // Tags leads in rank order so the dialer gets the best ones first. Failed ones go back to the pool.
 async function pushTags(env, rep, ids) {
-  ids = ids.slice(0, 12);
+  ids = ids.slice(0, 5);
   const store = queueStore(env);
   // A lead just released by another rep may still sit in their dialer: clear it there first,
   // so the GHL workflow sends it to this rep.
   const stale = await store.jobsFor(ids, rep.tag);
-  if (stale.length) {
-    const done = [];
-    await Promise.all(stale.map(async j => { if (await unqueue(env, j.id, j.tag).catch(() => false)) done.push(j); }));
-    if (done.length) await store.jobsDone(done);
-  }
+  if (stale.length) await finishJobs(env, store, stale);
   const results = [];
   for (const id of ids) {
-    const r = await addTag(env, id, rep.tag).catch(e => ({ ok: false, data: { message: e.message } }));
+    const r = await enqueue(env, id, rep.user).catch(e => ({ ok: false, data: { message: e.message } }));
     results.push({ id, ok: r.ok, note: r.ok ? "" : (r.data?.message || `Error ${r.status}`) });
   }
   const failed = results.filter(r => !r.ok).map(r => r.id);
-  if (failed.length) await store.unclaim(rep.email, failed);
+  if (failed.length) {
+    await store.unclaim(rep.email, failed);
+    // Undo a half-done send: the owner may already be set.
+    for (const id of failed) await unqueue(env, id, { user: rep.user, removeTag: true, clearOwner: true }).catch(() => {});
+  }
   return { results };
 }
 
@@ -152,8 +173,7 @@ async function hook(env, request, url) {
   if (!id || !outcome) return json({ ok: false, error: "Need a contact id and an outcome.", got: { id: !!id, outcome: raw } });
   const store = queueStore(env);
   const r = await store.outcome(String(id), outcome, rules(env));
-  if (r.tag && await unqueue(env, String(id), r.tag).catch(() => false)) await store.jobsDone([{ id: String(id), tag: r.tag }]);
-  return json({ ok: true, outcome, label: OUTCOME_LABELS[outcome], rep: r.rep || null });
+  return json({ ok: true, outcome, label: OUTCOME_LABELS[outcome], rep: r.rep || null, duplicate: !!r.duplicate });
 }
 
 export default {
@@ -241,8 +261,8 @@ export default {
       const user = await setPassword(env, e, password);
       if (env.OWNER_EMAIL && env.RESEND_API_KEY) {
         const { html, text } = linkEmail({ appName, heading: "New rep signed up",
-          body: `${user.name} (${e}) joined ${appName}. Their GHL queue tag is "${user.queueTag}". Add a branch for that tag in the GHL queue workflow so their leads reach their Manual Actions.`,
-          button: "Open Tuple Queue", url: url.origin, note: "You can change the tag or remove access under Account." });
+          body: `${user.name} (${e}) joined ${appName}. Their leads go to the GHL user with the same email. If their GHL email is different, link them under Account.`,
+          button: "Open Tuple Queue", url: url.origin, note: "You can link a GHL user or remove access under Account." });
         await sendEmail(env, normEmail(env.OWNER_EMAIL), `New ${appName} rep: ${user.name}`, html, text).catch(() => {});
       }
       return json({ name: user.name }, 200, { "Set-Cookie": await sessionFor(env, user, true) });
@@ -270,6 +290,15 @@ export default {
     const signedIn = await currentRep(request, env);
     if (!signedIn) return json({ error: "Please log in again." }, 401);
     const rep = { ...signedIn, tag: await queueTagFor(env, signedIn.email) };
+    // The rep's GHL user: linked by the owner, or matched by email.
+    const ghlUser = async () => {
+      const u = await getUser(env, rep.email);
+      if (u?.ghlUserId) return u.ghlUserId;
+      const match = (await ghlUsers(env)).find(g => g.email === normEmail(rep.email));
+      if (!match) throw new Error(`There's no GHL user with ${rep.email}. Ask Rog to link your GHL user under Account.`);
+      await setGhlUser(env, rep.email, match.id);
+      return match.id;
+    };
 
     try {
       if (path === "/api/me") {
@@ -279,14 +308,15 @@ export default {
         return json({ name: rep.name, email: rep.email, role: rep.role, tag: rep.tag, rules: rules(env), manualActionsUrl: env.GHL_MANUAL_ACTIONS_URL || "", zones: ZONES.map(z => ({ zone: z, stage: stages[z] })),
           status: await queueStore(env).repStatus(rep.email) }, 200, { "Set-Cookie": renewed });
       }
-      if (path === "/api/queue/build" && request.method === "POST") return json(await buildQueue(env, rep, await body(request)));
+      if (path === "/api/queue/build" && request.method === "POST") { rep.user = await ghlUser(); return json(await buildQueue(env, rep, await body(request))); }
       if (path === "/api/queue/push" && request.method === "POST") {
         const { ids } = await body(request);
         if (!Array.isArray(ids) || !ids.length) return json({ error: "Nothing to send." }, 400);
+        rep.user = await ghlUser();
         return json(await pushTags(env, rep, ids.map(String)));
       }
       // Clears this rep's released leads out of their GHL dialer, a few at a time.
-      if (path === "/api/queue/cleanup" && request.method === "POST") return json(await runJobs(env, 15, rep.tag));
+      if (path === "/api/queue/cleanup" && request.method === "POST") return json(await runJobs(env, 6, rep.tag));
       if (path === "/api/queue/release" && request.method === "POST") {
         const n = await queueStore(env).releaseRep(rep.email);
         return json({ released: n });
@@ -307,8 +337,9 @@ export default {
       if (path === "/api/admin/stats") return json(await queueStore(env).teamStats(url.searchParams.get("day")));
       if (path === "/api/admin/check") {
         const s = await loadSetup(env, true);
+        const users = await ghlUsers(env, true).then(u => u.length).catch(e => e.message);
         return json({ pipeline: s.pipeline?.name || null, stages: Object.fromEntries(ZONES.map(z => [z, s.stages[z]?.name || null])), scoreField: !!s.fields.score,
-          reviewField: !!s.fields.reviews, workflowId: !!env.QUEUE_WORKFLOW_ID, hookKey: !!env.HOOK_KEY });
+          reviewField: !!s.fields.reviews, workflowId: !!env.QUEUE_WORKFLOW_ID, hookKey: !!env.HOOK_KEY, ghlUsers: users, queueTag: String(env.QUEUE_TAG || "call queue") });
       }
       if (path === "/api/admin/reset-lead" && request.method === "POST") {
         const { id } = await body(request);
@@ -316,7 +347,17 @@ export default {
         await queueStore(env).resetLead(String(id));
         return json({ ok: true });
       }
-      if (path === "/api/account/users") return json({ users: await listUsers(env) });
+      if (path === "/api/account/users") {
+        const users = await listUsers(env);
+        const ghl = await ghlUsers(env, true).catch(() => []);
+        return json({ users: users.map(u => ({ ...u, ghlName: ghl.find(g => g.id === u.ghlUserId)?.name || "", ghlMatch: ghl.find(g => g.email === u.email)?.name || "" })),
+          ghlUsers: ghl.map(g => ({ id: g.id, name: g.name, email: g.email })) });
+      }
+      if (path === "/api/account/ghl-user" && request.method === "POST") {
+        const { email, ghlUserId } = await body(request);
+        await setGhlUser(env, email, ghlUserId);
+        return json({ ok: true });
+      }
       if (path === "/api/account/tag" && request.method === "POST") {
         const { email, tag } = await body(request);
         const u = await setQueueTag(env, email, tag);
@@ -352,9 +393,9 @@ export default {
     }
   },
 
-  // Every 10 minutes: expired holds go back to the pool and leave the rep's dialer.
+  // Every 2 minutes: expired holds go back to the pool and leave the rep's dialer.
   async scheduled(event, env, ctx) {
     await queueStore(env).expire();
-    if (env.GHL_TOKEN) await runJobs(env, 20);
+    if (env.GHL_TOKEN) await runJobs(env, 7);
   },
 };

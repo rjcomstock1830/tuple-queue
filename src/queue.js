@@ -28,8 +28,18 @@ export class QueueState extends DurableObject {
     const s = this.leads.get(id);
     if (s) this.ctx.storage.put("l:" + id, s); else this.ctx.storage.delete("l:" + id);
   }
-  _job(id, tag) {
-    if (tag) { this.jobs.set(id, { tag, at: Date.now() }); this.ctx.storage.put("j:" + id, { tag, at: Date.now() }); }
+  // A GHL cleanup for one lead. tag = the rep it belonged to; user = their GHL user id.
+  // removeTag: take it out of the dialer. clearOwner: unassign it (unless booked).
+  _job(id, tag, notBefore = 0, opts = {}) {
+    if (!tag) return;
+    const old = this.jobs.get(id);
+    const j = { tag, user: opts.user || null, removeTag: opts.removeTag !== false, clearOwner: !!opts.clearOwner, at: Date.now(), notBefore };
+    if (old && !old.started && old.user === j.user) j.removeTag = j.removeTag || old.removeTag;
+    this.jobs.set(id, j); this.ctx.storage.put("j:" + id, j);
+  }
+  async markBooked(id) {
+    const s = this.leads.get(id) || { tries: 0 };
+    s.done = "booked"; s.hold = null; this.leads.set(id, s); this._save(id);
   }
   _unjob(id) { this.jobs.delete(id); this.ctx.storage.delete("j:" + id); }
 
@@ -48,10 +58,14 @@ export class QueueState extends DurableObject {
 
   // Builds a rep's queue from candidates already sorted best first.
   // Old leads of theirs that didn't make the new list are released.
-  async claim(rep, candidateIds, n, cfg) {
+  async claim(rep, candidateIds, n, cfg, ownedIds = []) {
     const now = Date.now();
-    const picked = [], counts = { held: 0, resting: 0, callback: 0, booked: 0, dnc: 0, bad: 0 };
+    const owned = new Set(ownedIds);
+    const picked = [], counts = { held: 0, resting: 0, callback: 0, booked: 0, dnc: 0, bad: 0, owned: 0 };
     for (const id of candidateIds) {
+      // Owned by this rep but not in their current queue: theirs for another reason (booked). Skip.
+      const h = this.leads.get(id)?.hold;
+      if (owned.has(id) && !(h?.kind === "queue" && h.rep === rep.email && h.until > now)) { counts.owned++; continue; }
       const why = this._blocked(id, rep.email, now);
       if (why) { counts[why] = (counts[why] || 0) + 1; continue; }
       if (picked.length < n) picked.push(id);
@@ -64,21 +78,25 @@ export class QueueState extends DurableObject {
     for (const id of mine) {
       if (pickedSet.has(id)) continue;
       const s = this.leads.get(id);
-      s.hold = null; this._save(id); this._job(id, rep.tag); released++;
+      const user = s.hold?.user || rep.user;
+      s.hold = null; this._save(id); this._job(id, rep.tag, 0, { user, clearOwner: true }); released++;
     }
     const fresh = [];
     picked.forEach((id, i) => {
       const s = this.leads.get(id) || { tries: 0 };
       const already = s.hold?.kind === "queue" && s.hold.rep === rep.email && s.hold.until > now;
       // A lead still waiting on a tag removal for this same rep keeps its tag: nothing to re-add.
-      let pendingSameTag = this.jobs.get(id)?.tag === rep.tag;
-      if (pendingSameTag) this._unjob(id);
+      const job = this.jobs.get(id);
+      let pendingSameTag = job?.tag === rep.tag;
+      // Not started yet: cancel it, the tag stays on. Already running: leave it; when it finishes
+      // the runner puts the tag back (see jobsDone).
+      if (pendingSameTag && !job.started) this._unjob(id);
       // An expired hold the cleanup job hasn't reached yet: the old tag is still on the lead.
       const prev = s.hold;
       if (prev?.kind === "queue" && prev.until <= now) {
-        if (prev.tag === rep.tag) pendingSameTag = true; else this._job(id, prev.tag);
+        if (prev.tag === rep.tag) pendingSameTag = true; else this._job(id, prev.tag, 0, { user: prev.user, clearOwner: true });
       }
-      s.hold = { kind: "queue", rep: rep.email, name: rep.name, tag: rep.tag, at: now, until: now + cfg.holdHours * HOUR, rank: i + 1 };
+      s.hold = { kind: "queue", rep: rep.email, name: rep.name, tag: rep.tag, user: rep.user, at: now, until: now + cfg.holdHours * HOUR, rank: i + 1 };
       this.leads.set(id, s); this._save(id);
       if (!already && !pendingSameTag) fresh.push(id);
     });
@@ -100,7 +118,7 @@ export class QueueState extends DurableObject {
     let n = 0;
     for (const [id, s] of this.leads) {
       if (s.hold?.kind === "queue" && s.hold.rep === email && s.hold.until > now) {
-        this._job(id, s.hold.tag); s.hold = null; this._save(id); n++;
+        this._job(id, s.hold.tag, 0, { user: s.hold.user, clearOwner: true }); s.hold = null; this._save(id); n++;
       }
     }
     await this.ctx.storage.delete("rep:" + email);
@@ -111,9 +129,12 @@ export class QueueState extends DurableObject {
   async outcome(id, outcome, cfg, meta = {}) {
     const now = Date.now();
     const s = this.leads.get(id) || { tries: 0 };
+    // GHL can send the same webhook twice: ignore a repeat of the same outcome within 3 minutes.
+    if (s.last && s.last.outcome === outcome && now - s.last.at < 180000) return { duplicate: true, rep: s.last.rep };
     const holder = s.hold?.rep || meta.repEmail || null;
     const holderName = s.hold?.name || meta.repName || null;
     const tag = s.hold?.tag || meta.tag || null;
+    const user = s.hold?.user || null;
     s.last = { outcome, at: now, rep: holder, name: holderName };
     s.hold = null;
     switch (outcome) {
@@ -122,7 +143,7 @@ export class QueueState extends DurableObject {
       case "bad": s.done = "bad"; break;
       case "not_interested": s.restUntil = now + cfg.notInterestedDays * DAY; s.tries = 0; break;
       case "callback":
-        s.hold = { kind: "callback", rep: holder, name: holderName, at: now, until: now + cfg.callbackDays * DAY };
+        s.hold = { kind: "callback", rep: holder, name: holderName, tag, user, at: now, until: now + cfg.callbackDays * DAY };
         break;
       default: // no answer, voicemail, talked with no result
         s.tries = (s.tries || 0) + 1;
@@ -130,7 +151,9 @@ export class QueueState extends DurableObject {
         else s.restUntil = now + cfg.noAnswerDays * DAY;
     }
     this.leads.set(id, s); this._save(id);
-    if (tag) this._job(id, tag);
+    // Take it out of the rep's dialer 15 minutes later, so the dialer isn't disturbed mid-call.
+    // Booked and Follow Up leads keep the rep as owner; the rest go back to unassigned.
+    if (tag) this._job(id, tag, now + cfg.outcomeCleanupMinutes * 60000, { user, clearOwner: !["booked", "callback"].includes(outcome) });
     // Per-rep daily stats.
     const key = `stat:${today(now)}:${holder || "unknown"}`;
     const st = (await this.ctx.storage.get(key)) || { name: holderName, calls: 0 };
@@ -148,7 +171,9 @@ export class QueueState extends DurableObject {
     let n = 0;
     for (const [id, s] of this.leads) {
       if (s.hold && s.hold.until <= now) {
-        if (s.hold.kind === "queue") { this._job(id, s.hold.tag); n++; }
+        if (s.hold.kind === "queue") { this._job(id, s.hold.tag, 0, { user: s.hold.user, clearOwner: true }); n++; }
+        // A Follow Up hold ran out: the lead stops being this rep's (its tag is already gone).
+        else if (s.hold.kind === "callback" && s.hold.user) this._job(id, s.hold.tag || "callback", 0, { user: s.hold.user, removeTag: false, clearOwner: true });
         s.hold = null; this._save(id);
       }
     }
@@ -156,18 +181,39 @@ export class QueueState extends DurableObject {
   }
 
   // Tag removals waiting to run in GHL. Optionally only one rep's.
+  // Hands out due jobs and stamps them as started.
   async pendingJobs(limit, tag = null) {
-    const out = [];
-    for (const [id, j] of this.jobs) { if (!tag || j.tag === tag) out.push({ id, tag: j.tag }); if (out.length >= limit) break; }
+    const now = Date.now(), out = [];
+    for (const [id, j] of this.jobs) {
+      if (out.length >= limit) break;
+      if (tag && j.tag !== tag) continue;
+      if (j.notBefore && j.notBefore > now) continue;
+      if (j.started && now - j.started < 120000) continue; // another runner has it
+      j.started = now; this.ctx.storage.put("j:" + id, j);
+      out.push({ id, tag: j.tag, user: j.user, removeTag: j.removeTag, clearOwner: j.clearOwner, started: now });
+    }
     return out;
   }
-  async jobsDone(list) {
-    for (const { id, tag } of list) if (this.jobs.get(id)?.tag === tag) this._unjob(id);
+  // Finishes jobs. Returns leads that were put in a queue WHILE their removal was running:
+  // those need their holder's tag put back on (remove + add, so GHL re-runs the workflow).
+  async jobsDone(list, failed = []) {
+    const requeue = [];
+    for (const { id, tag, started } of list) {
+      if (this.jobs.get(id)?.tag === tag) this._unjob(id);
+      const h = this.leads.get(id)?.hold;
+      if (h?.kind === "queue" && h.until > Date.now() && started && h.at >= started) requeue.push({ id, tag: h.tag, user: h.user });
+    }
+    for (const { id, tag } of failed) { const j = this.jobs.get(id); if (j?.tag === tag) { delete j.started; this.ctx.storage.put("j:" + id, j); } }
+    return requeue;
   }
   async jobCount() { return this.jobs.size; }
   // Pending removals of OTHER reps' tags on these leads (must run before the new rep's tag goes on).
   async jobsFor(ids, tag) {
-    return ids.filter(id => this.jobs.has(id) && this.jobs.get(id).tag !== tag).map(id => ({ id, tag: this.jobs.get(id).tag }));
+    const now = Date.now();
+    return ids.filter(id => this.jobs.has(id) && this.jobs.get(id).tag !== tag).map(id => {
+      const j = this.jobs.get(id); j.started = now; this.ctx.storage.put("j:" + id, j);
+      return { id, tag: j.tag, user: j.user, removeTag: j.removeTag, clearOwner: j.clearOwner, started: now };
+    });
   }
 
   // A rep's current queue and today's numbers.
