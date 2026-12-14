@@ -178,6 +178,14 @@ async function hook(env, request, url) {
   return json({ ok: true, outcome, label: OUTCOME_LABELS[outcome], rep: r.rep || null, duplicate: !!r.duplicate });
 }
 
+// Where "Go to queue" sends the rep: their GHL Manual Actions page, filtered to them.
+function manualActionsUrl(env) {
+  if (env.GHL_MANUAL_ACTIONS_URL) return env.GHL_MANUAL_ACTIONS_URL;
+  if (!env.GHL_LOCATION_ID) return "";
+  const app = String(env.GHL_APP_URL || "https://app.cheddarcrm.com").replace(/\/+$/, "");
+  return `${app}/v2/location/${encodeURIComponent(env.GHL_LOCATION_ID)}/conversations/manual_actions`;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -307,7 +315,7 @@ export default {
         const stages = stageNames(env);
         // Rolling session: every time the app opens, the clock restarts (30 days if "Keep me signed in" was on).
         const renewed = await sessionFor(env, await getUser(env, rep.email), rep.remember);
-        return json({ name: rep.name, email: rep.email, role: rep.role, tag: rep.tag, rules: rules(env), manualActionsUrl: env.GHL_MANUAL_ACTIONS_URL || "", zones: ZONES.map(z => ({ zone: z, stage: stages[z] })),
+        return json({ name: rep.name, email: rep.email, role: rep.role, tag: rep.tag, rules: rules(env), manualActionsUrl: manualActionsUrl(env), zones: ZONES.map(z => ({ zone: z, stage: stages[z] })),
           status: await queueStore(env).repStatus(rep.email) }, 200, { "Set-Cookie": renewed });
       }
       if (path === "/api/queue/build" && request.method === "POST") { rep.user = await ghlUser(); return json(await buildQueue(env, rep, await body(request))); }

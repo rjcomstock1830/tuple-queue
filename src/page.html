@@ -77,6 +77,8 @@
   .status .t { flex:1; min-width:200px; }
   .status b { font-family:Outfit; font-size:17px; display:block; }
   .status small { color:var(--muted); }
+  .goq { display:flex; align-items:center; justify-content:center; text-decoration:none; margin-top:4px; flex-basis:100%; }
+  .result .goq { margin:14px 0 6px; }
   .stats { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
   .pill { background:var(--paper); border-radius:999px; padding:4px 10px; font-size:12.5px; color:var(--ink2); }
   .pill b { font-family:Inter; font-size:12.5px; display:inline; color:var(--ink); }
@@ -237,8 +239,8 @@
     <div class="card status hidden" id="statusCard">
       <div class="t"><b id="stTitle"></b><small id="stSub"></small>
         <div class="stats" id="stStats"></div></div>
-      <a class="btn btn-dark btn-sm hidden" id="ghlLink" target="_blank" rel="noopener">Open Manual Actions</a>
       <button class="btn btn-line btn-sm hidden" id="releaseBtn">Release my queue</button>
+      <a class="btn btn-red btn-wide goq hidden" id="ghlLink" target="_blank" rel="noopener">Go to queue &rarr;</a>
     </div>
 
     <div class="card progress hidden" id="progress">
@@ -350,6 +352,7 @@ function drawStatus(s) {
   const pills = [["Calls today", t.calls || 0], ["Booked", t.booked || 0], ["Callbacks", s.callbacks || 0]];
   $("stStats").innerHTML = pills.map(([l, v]) => `<span class="pill">${l} <b>${v}</b></span>`).join("");
   $("releaseBtn").classList.toggle("hidden", !has);
+  $("ghlLink").classList.toggle("hidden", !(has && ME && ME.manualActionsUrl));
 }
 async function refreshStatus() { try { drawStatus(await api("/api/queue/status")); } catch {} }
 
@@ -410,7 +413,8 @@ function drawResult(r, errors) {
   if (r.released) notes += `<div class="hint" style="margin-bottom:8px">${r.released} older lead${r.released === 1 ? "" : "s"} from your last queue went back to the team.</div>`;
   if (r.poolTruncated) notes += `<div class="hint">This zone has a very big list. The top of the first ${r.poolTotal.toLocaleString()} were used.</div>`;
   $("result").innerHTML = `<h2>${sent} lead${sent === 1 ? "" : "s"} ready to dial</h2>
-    <div class="hint">Open GHL, go to Conversations, then Manual Actions, and press play. Log an outcome after each call so the lead goes to the right place.</div>
+    ${ME.manualActionsUrl ? `<a class="btn btn-red btn-wide goq" href="${esc(ME.manualActionsUrl)}" target="_blank" rel="noopener">Go to queue &rarr;</a>` : ""}
+    <div class="hint">${ME.manualActionsUrl ? "Opens Manual Actions in GHL. Tap Let's Start to begin dialing." : "Open GHL, go to Conversations, then Manual Actions, and tap Let's Start."} Pick an outcome after each call so the lead goes to the right place.</div>
     ${notes}
     <ul class="leads">${r.leads.map(l => `<li><span class="rank">${l.rank}</span>
       <div class="lead"><div class="nm">${esc(l.name)}${l.whale ? `<span class="whale">${esc(l.whale)}</span>` : ""}</div>
@@ -489,7 +493,7 @@ async function start() {
   $("login").classList.add("hidden"); $("app").classList.remove("hidden");
   $("who").textContent = ME.name; $("avatar").textContent = (ME.name || "?").slice(0, 1).toUpperCase();
   $("teamBtn").classList.toggle("hidden", ME.role !== "admin");
-  if (ME.manualActionsUrl) { $("ghlLink").href = ME.manualActionsUrl; $("ghlLink").classList.remove("hidden"); }
+  if (ME.manualActionsUrl) $("ghlLink").href = ME.manualActionsUrl;
   const r = ME.rules;
   $("buildHint").textContent = `Your leads stay in your queue for ${r.holdHours} hours. Any you haven't called by then go back to the team right away. No answer or voicemail: back to the team in ${r.noAnswerDays} days.`;
   drawZones(); drawStatus(ME.status);

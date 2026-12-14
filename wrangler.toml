@@ -18,7 +18,9 @@ STAGE_PACIFIC = "Batch List PT"
 QUEUE_TAG = "call queue"
 # Custom field used to rank leads, best first.
 SCORE_FIELD = "Lead Score"
-# Optional: link for the "Open Manual Actions" button (copy it from your browser in GHL).
+# "Go to queue" button opens Manual Actions at this CRM address (white-label domain).
+GHL_APP_URL = "https://app.cheddarcrm.com"
+# Optional: full link that overrides the one built from GHL_APP_URL + location.
 GHL_MANUAL_ACTIONS_URL = ""
 # Leads with any of these tags never go in a queue (comma separated, any case).
 EXCLUDE_TAGS = "do not call,dnc,booked,client,customer,not interested"
