@@ -60,6 +60,7 @@
   .seg button.on { background:#fff; color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.1); font-weight:600; }
   .seg button.on small { color:var(--red); }
   .zones { grid-template-columns:repeat(4, 1fr); grid-auto-flow:row; }
+  .trades { grid-template-columns:repeat(3, 1fr); grid-auto-flow:row; }
   .sizeRow { display:flex; align-items:center; gap:16px; }
   .sizeNum { font-family:Outfit; font-size:34px; font-weight:700; min-width:76px; text-align:center; }
   input[type=range] { flex:1; accent-color:var(--red); height:32px; }
@@ -218,9 +219,11 @@
       <div class="sizeRow"><div class="sizeNum" id="sizeNum">50</div><input type="range" id="size" min="10" max="200" step="10" value="50" aria-label="Batch size"></div>
 
       <span class="label">Trade</span>
-      <div class="seg" id="trade">
-        <button data-v="all" class="on">All</button><button data-v="roofing">Roofing</button><button data-v="plumbing">Plumbing</button><button data-v="hvac">HVAC</button>
+      <div class="seg trades" id="trade">
+        <button data-v="roofing">Roofing</button><button data-v="plumbing">Plumbing</button><button data-v="hvac">HVAC</button>
+        <button data-v="electrical">Electrical</button><button data-v="all" class="on">All trades</button><button data-v="other">Other</button>
       </div>
+      <input id="otherTrade" class="input hidden" style="margin:10px 0 0" placeholder="Type a trade, like landscaping or pest control" autocomplete="off" maxlength="40">
 
       <span class="label">Big brands <small>· franchises like Roto-Rooter</small></span>
       <div class="seg" id="whales">
@@ -332,6 +335,7 @@ function segPick(id, key) {
   $(id).querySelectorAll("button").forEach(b => b.onclick = () => { sel[key] = b.dataset.v; $(id).querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); });
 }
 segPick("trade", "trade"); segPick("whales", "whales");
+$("trade").addEventListener("click", () => { const o = sel.trade === "other"; $("otherTrade").classList.toggle("hidden", !o); if (o) $("otherTrade").focus(); });
 const savedSize = localStorage.getItem("tq_size"); if (savedSize) $("size").value = savedSize;
 $("sizeNum").textContent = $("size").value;
 $("size").oninput = () => { $("sizeNum").textContent = $("size").value; localStorage.setItem("tq_size", $("size").value); };
@@ -365,7 +369,8 @@ $("buildBtn").onclick = () => busy($("buildBtn"), "Building...", async () => {
   $("result").classList.add("hidden");
   try {
     progress(`Finding the best ${size} leads in ${sel.zone}...`, 0.05);
-    const r = await api("/api/queue/build", { zone: sel.zone, size, trade: sel.trade, whales: sel.whales });
+    if (sel.trade === "other" && !$("otherTrade").value.trim()) { $("progress").classList.add("hidden"); $("otherTrade").focus(); return toast("Type the trade you want to call."); }
+    const r = await api("/api/queue/build", { zone: sel.zone, size, trade: sel.trade, otherTrade: $("otherTrade").value, whales: sel.whales });
     if (r.released) { progress("Clearing your old leads out of the dialer...", 0.1); await runCleanup("Clearing your old leads out of the dialer..."); }
     const todo = r.leads.filter(l => l.isNew).map(l => l.id);
     const errors = {};
@@ -481,7 +486,7 @@ async function start() {
   $("teamBtn").classList.toggle("hidden", ME.role !== "admin");
   if (ME.manualActionsUrl) { $("ghlLink").href = ME.manualActionsUrl; $("ghlLink").classList.remove("hidden"); }
   const r = ME.rules;
-  $("buildHint").textContent = `Leads are held for you for ${r.holdHours} hours. No answer: back to the team in ${r.noAnswerDays} days. Building a new queue swaps out the leads you haven't called.`;
+  $("buildHint").textContent = `Your leads stay in your queue for ${r.holdHours} hours. Any you haven't called by then go back to the team right away. No answer or voicemail: back to the team in ${r.noAnswerDays} days.`;
   drawZones(); drawStatus(ME.status);
 }
 

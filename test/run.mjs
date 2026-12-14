@@ -113,6 +113,10 @@ await runWorker(12, async () => {
   ok(W.found === 4 && W.leads.every(l => l.whale), `whales only (${W.found}: ${W.leads.map(l => l.name).join(", ")})`);
   const P = await build(b, { zone: "Eastern", size: 10, trade: "roofing" });
   ok(P.leads.every(l => /Roofing/.test(l.name)), "trade filter");
+  const O = await build(b, { zone: "Eastern", size: 10, trade: "other", otherTrade: "roofers" });
+  ok(O.found === 10 && O.leads.every(l => /Roofing/.test(l.name)), "Other: typed trade matches tag/name");
+  r = await b("/api/queue/build", { zone: "Eastern", size: 10, trade: "other", otherTrade: " " });
+  ok(r.status === 500 && /Type the trade/.test(r.error), "Other with nothing typed asks for a trade");
 
   r = await a("/api/queue/release", {});
   for (let i = 0; i < 10; i++) { const x = await a("/api/queue/cleanup", {}); if (!x.ran) break; }

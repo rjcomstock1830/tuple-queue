@@ -14,7 +14,7 @@ Live at queue.tupletools.com (Cloudflare Worker, deploys from `main`). Setup: [S
 ## Rules (wrangler.toml)
 | Setting | Default |
 | --- | --- |
-| HOLD_HOURS | 12 |
+| HOLD_HOURS | 24 |
 | NO_ANSWER_DAYS | 3 |
 | MAX_TRIES / TRIES_REST_DAYS | 5 / 30 |
 | NOT_INTERESTED_DAYS | 90 |

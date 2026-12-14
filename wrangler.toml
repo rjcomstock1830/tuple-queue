@@ -24,7 +24,7 @@ EXCLUDE_TAGS = "do not call,dnc,booked,client,customer,not interested"
 WHALE_REVIEWS = "800"
 
 # Queue rules
-HOLD_HOURS = "12"            # a queued lead is held for one rep this long
+HOLD_HOURS = "24"            # a queued lead is held for one rep this long; uncalled leads then go straight back to the pool
 NO_ANSWER_DAYS = "3"         # no answer or voicemail: back in the pool after this many days
 MAX_TRIES = "5"              # after this many tries with no answer...
 TRIES_REST_DAYS = "30"       # ...the lead rests this many days

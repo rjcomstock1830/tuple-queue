@@ -25,11 +25,23 @@ const TRADES = {
   roofing: /roof/,
   plumbing: /plumb|rooter|drain|sewer|water heater/,
   hvac: /hvac|heating|cooling|air condition|furnace|heat pump|\bac\b|a\/c/,
+  electrical: /electric/,
 };
 const tradeOf = lead => {
   const hay = `${lead.tags.join(" | ")} | ${lead.name.toLowerCase()}`;
   return Object.keys(TRADES).filter(t => TRADES[t].test(hay));
 };
+// "Other": the rep types any trade. Matches the lead builder's niche tag or the business name,
+// ignoring word endings, so "landscaping" finds "landscapers".
+const stem = w => w.replace(/(ing|ers|er|s)$/, "");
+function otherMatcher(text) {
+  const words = String(text || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(w => w.length > 1).map(stem).filter(w => w.length > 2);
+  if (!words.length) return null;
+  return lead => {
+    const hay = `${lead.tags.join(" ")} ${lead.name}`.toLowerCase();
+    return words.every(w => hay.includes(w));
+  };
+}
 
 const MANIFEST = JSON.stringify({
   name: "Tuple Queue", short_name: "Queue", start_url: "/", display: "standalone",
@@ -59,7 +71,9 @@ async function buildQueue(env, rep, input) {
   if (!zone) throw new Error("Pick a time zone.");
   const size = Math.round(Number(input.size) / 10) * 10;
   if (!(size >= 10 && size <= 200)) throw new Error("Pick a batch size from 10 to 200.");
-  const trade = ["roofing", "plumbing", "hvac"].includes(input.trade) ? input.trade : "all";
+  const trade = ["roofing", "plumbing", "hvac", "electrical", "other"].includes(input.trade) ? input.trade : "all";
+  const other = trade === "other" ? otherMatcher(input.otherTrade) : null;
+  if (trade === "other" && !other) throw new Error("Type the trade you want to call, like landscaping or pest control.");
   const whales = ["skip", "include", "only"].includes(input.whales) ? input.whales : "skip";
 
   const setup = await loadSetup(env);
@@ -72,7 +86,7 @@ async function buildQueue(env, rep, input) {
   for (const lead of pool.leads) {
     if (!lead.phone || lead.dnd) { skipped.noPhone++; continue; }
     if (lead.tags.some(t => exclude.includes(t))) { skipped.excluded++; continue; }
-    if (trade !== "all" && !tradeOf(lead).includes(trade)) { skipped.trade++; continue; }
+    if (trade === "other" ? !other(lead) : trade !== "all" && !tradeOf(lead).includes(trade)) { skipped.trade++; continue; }
     const w = isWhale(lead, env);
     lead.whale = w.whale ? w.why : "";
     if (whales === "skip" && w.whale) { skipped.whales++; continue; }
@@ -88,7 +102,7 @@ async function buildQueue(env, rep, input) {
   const byId = new Map(candidates.map(c => [c.id, c]));
   const fresh = new Set(r.fresh);
   return {
-    zone, size, trade, whales,
+    zone, size, trade: trade === "other" ? String(input.otherTrade || "").trim().slice(0, 40).toLowerCase() : trade, whales,
     found: r.picked.length,
     asked: size,
     poolTotal: pool.leads.length,
