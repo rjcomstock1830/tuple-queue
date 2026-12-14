@@ -168,7 +168,9 @@ async function hook(env, request, url) {
   const b = await body(request);
   const cd = b.customData || b.custom_data || {};
   const id = cd.contact_id || cd.contactId || b.contact_id || b.contactId || b.contact?.id || b.id;
-  const raw = cd.outcome || cd.disposition || b.outcome || b.disposition || b.call_disposition || b.callStatus || b.call_status || "";
+  // The disposition can arrive under any custom-data key with "outcome" or "dispo" in its name.
+  const pick = o => Object.entries(o || {}).find(([k, v]) => /outcome|dispo/i.test(k) && v && typeof v === "string")?.[1];
+  const raw = cd.outcome || cd.disposition || pick(cd) || b.outcome || b.disposition || pick(b) || b.callStatus || b.call_status || "";
   const outcome = outcomeOf(raw);
   if (!id || !outcome) return json({ ok: false, error: "Need a contact id and an outcome.", got: { id: !!id, outcome: raw } });
   const store = queueStore(env);

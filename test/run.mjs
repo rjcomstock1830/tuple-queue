@@ -106,7 +106,8 @@ await runWorker(12, async () => {
   ok(r.duplicate, "a repeated webhook is ignored");
   r = await a("/api/hook/outcome?key=hookkey", { contact_id: B.leads[1].id, disposition: "Requested Appointment" });
   ok(r.outcome === "booked", "booked outcome");
-  r = await a("/api/hook/outcome?key=hookkey", { contact_id: B.leads[2].id, customData: { outcome: "Not Interested" } });
+  r = await a("/api/hook/outcome?key=hookkey", { contact_id: B.leads[2].id, customData: { "Phone Call Disposition": "Not Interested" } });
+  ok(r.outcome === "not_interested", "disposition under any 'dispo' key is read");
   r = await a("/api/hook/outcome?key=hookkey", { contact_id: B.leads[3].id, customData: { outcome: "Follow Up" } });
   r = await a("/api/hook/outcome?key=hookkey", { contact_id: B.leads[4].id, customData: { outcome: "Do Not Call" } });
   r = await a("/api/hook/outcome?key=hookkey", { contact_id: B.leads[5].id, customData: { outcome: "Incorrect Number" } });
