@@ -34,7 +34,7 @@ const tradeOf = lead => {
 const MANIFEST = JSON.stringify({
   name: "Tuple Queue", short_name: "Queue", start_url: "/", display: "standalone",
   background_color: "#232326", theme_color: "#232326",
-  icons: [{ src: "/icon-180.png?v=2", sizes: "180x180", type: "image/png" }, { src: "/icon-192.png?v=2", sizes: "192x192", type: "image/png", purpose: "any maskable" }, { src: "/icon-512.png?v=2", sizes: "512x512", type: "image/png", purpose: "any maskable" }],
+  icons: [{ src: "/icon-180.png?v=3", sizes: "180x180", type: "image/png" }, { src: "/icon-192.png?v=3", sizes: "192x192", type: "image/png", purpose: "any maskable" }, { src: "/icon-512.png?v=3", sizes: "512x512", type: "image/png", purpose: "any maskable" }],
 });
 // Minimal service worker so phones offer "Add to Home Screen". Always goes to the network.
 const SW = `self.addEventListener("install", e => self.skipWaiting());
