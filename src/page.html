@@ -352,7 +352,8 @@ function drawStatus(s) {
   const pills = [["Calls today", t.calls || 0], ["Booked", t.booked || 0], ["Callbacks", s.callbacks || 0]];
   $("stStats").innerHTML = pills.map(([l, v]) => `<span class="pill">${l} <b>${v}</b></span>`).join("");
   $("releaseBtn").classList.toggle("hidden", !has);
-  $("ghlLink").classList.toggle("hidden", !(has && ME && ME.manualActionsUrl));
+  // One "Go to queue" at a time: the results card has its own right after a build.
+  $("ghlLink").classList.toggle("hidden", !(has && ME && ME.manualActionsUrl) || !$("result").classList.contains("hidden"));
 }
 async function refreshStatus() { try { drawStatus(await api("/api/queue/status")); } catch {} }
 
@@ -420,7 +421,7 @@ function drawResult(r, errors) {
       <div class="lead"><div class="nm">${esc(l.name)}${l.whale ? `<span class="whale">${esc(l.whale)}</span>` : ""}</div>
       <div class="sub">${esc([l.city, l.state].filter(Boolean).join(", "))}${l.reviews != null ? ` · ${l.reviews} reviews` : ""}${l.rating ? ` · ${l.rating}★` : ""}${l.website ? "" : " · no website"}${errors[l.id] ? ` · <span class="err">not sent</span>` : ""}</div></div>
       <span class="score ${gradeClass(l.grade, l.score)}" title="Lead Score">${l.score ?? "–"}</span></li>`).join("")}</ul>`;
-  $("result").classList.remove("hidden");
+  $("result").classList.remove("hidden"); $("ghlLink").classList.add("hidden");
   $("result").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
