@@ -23,7 +23,7 @@ GHL_APP_URL = "https://app.cheddarcrm.com"
 # Optional: full link that overrides the one built from GHL_APP_URL + location.
 GHL_MANUAL_ACTIONS_URL = ""
 # Leads with any of these tags never go in a queue (comma separated, any case).
-EXCLUDE_TAGS = "do not call,dnc,booked,client,customer,not interested"
+EXCLUDE_TAGS = "do not call,dnc,booked,client,customer,not interested,email sequence"
 # Google review count that marks a big local player as a whale.
 WHALE_REVIEWS = "800"
 
@@ -33,6 +33,7 @@ NO_ANSWER_DAYS = "3"         # no answer or voicemail: back in the pool after th
 MAX_TRIES = "5"              # after this many tries with no answer...
 TRIES_REST_DAYS = "30"       # ...the lead rests this many days
 NOT_INTERESTED_DAYS = "90"
+EMAIL_HOLD_DAYS = "14"       # "Email Collected": the lead stays with that rep while the GHL email sequence runs, then gets tagged "email sequence done" and goes back to the pool
 CALLBACK_DAYS = "2"          # a Follow Up stays with the rep this long, then anyone can call it (real follow-up = a booked appointment)
 
 # Secrets (Cloudflare dashboard > Worker > Settings > Variables and Secrets, type "Secret"):

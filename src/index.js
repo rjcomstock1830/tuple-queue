@@ -4,7 +4,7 @@ import { login, logoutCookie, currentRep, sessionFor } from "./auth.js";
 import { getUser, setPassword, addUser, approveUser, removeUser, listUsers, makeToken, useToken, peekToken, checkPassword, passwordProblem, normEmail, validEmail, setQueueTag, queueTagFor, setGhlUser } from "./accounts.js";
 import { sendEmail, linkEmail } from "./email.js";
 import { isLocked, noteFailure, tooManyLinks } from "./usage.js";
-import { loadSetup, fetchPool, enqueue, unqueue, requeue, ghlUsers, stageNames, ZONES } from "./ghl.js";
+import { loadSetup, fetchPool, enqueue, unqueue, requeue, ghlUsers, stageNames, ZONES, ownerOf, emailDoneTag } from "./ghl.js";
 import { isWhale } from "./brands.js";
 import { queueStore, rules, outcomeOf, OUTCOME_LABELS } from "./queue.js";
 import PAGE from "./page.html";
@@ -101,7 +101,7 @@ async function buildQueue(env, rep, input) {
   await runJobs(env, 2);
   const pool = await fetchPool(env, setup, zone, Number(env.MAX_SEARCH_PAGES || 15), rep.user);
 
-  const exclude = String(env.EXCLUDE_TAGS || "do not call,dnc,booked,client,customer,not interested").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
+  const exclude = String(env.EXCLUDE_TAGS || "do not call,dnc,booked,client,customer,not interested,email sequence").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
   const skipped = { noPhone: 0, excluded: 0, trade: 0, whales: 0, ungraded: 0 };
   const candidates = [];
   for (const lead of pool.leads) {
@@ -134,7 +134,7 @@ async function buildQueue(env, rep, input) {
     tag: rep.tag,
     leads: r.picked.map((id, i) => {
       const c = byId.get(id);
-      return { id, rank: i + 1, name: c.name, city: c.city, state: c.state, score: c.score, grade: c.grade, reviews: c.reviews, rating: c.rating, website: !!c.website, whale: c.whale, isNew: fresh.has(id) };
+      return { id, rank: i + 1, name: c.name, city: c.city, state: c.state, score: c.score, grade: c.grade, reviews: c.reviews, rating: c.rating, website: !!c.website, whale: c.whale, emailed: c.tags.includes(emailDoneTag(env)), isNew: fresh.has(id) };
     }),
   };
 }
@@ -174,8 +174,10 @@ async function hook(env, request, url) {
   const outcome = outcomeOf(raw);
   if (!id || !outcome) return json({ ok: false, error: "Need a contact id and an outcome.", got: { id: !!id, outcome: raw } });
   const store = queueStore(env);
-  const r = await store.outcome(String(id), outcome, rules(env));
-  return json({ ok: true, outcome, label: OUTCOME_LABELS[outcome], rep: r.rep || null, duplicate: !!r.duplicate });
+  // Email collected on a lead that isn't in anyone's queue (a rep's own lead): it stays with its owner.
+  const meta = outcome === "email" ? { user: await ownerOf(env, String(id)).catch(() => null) } : {};
+  const r = await store.outcome(String(id), outcome, rules(env), meta);
+  return json({ ok: true, outcome, label: OUTCOME_LABELS[outcome], rep: r.rep || null, duplicate: !!r.duplicate, alreadyEmailed: !!r.repeatEmail });
 }
 
 // Where "Go to queue" sends the rep: their GHL Manual Actions page, filtered to them.

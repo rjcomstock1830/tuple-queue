@@ -97,7 +97,7 @@ await runWorker(12, async () => {
   // GHL disposition names in the Tuple sub-account
   ok(rules({}).callbackDays === 2, "Follow Up hold defaults to 2 days");
   ok(/CALLBACK_DAYS = "2"/.test(readFileSync("wrangler.toml", "utf8")), "wrangler.toml sets CALLBACK_DAYS to 2");
-  for (const [name, want] of [["No Answer","no_answer"],["Voicemail","voicemail"],["Follow Up","callback"],["Requested Appointment","booked"],["Not Interested","not_interested"],["Incorrect Number","bad"],["Do Not Call","dnc"]]) ok(outcomeOf(name) === want, `disposition "${name}" maps to ${want}`);
+  for (const [name, want] of [["No Answer","no_answer"],["Voicemail","voicemail"],["Follow Up","callback"],["Requested Appointment","booked"],["Not Interested","not_interested"],["Incorrect Number","bad"],["Do Not Call","dnc"],["Email Collected","email"],["voicemail","voicemail"]]) ok(outcomeOf(name) === want, `disposition "${name}" maps to ${want}`);
   const target = B.leads[0].id;
   r = await a("/api/hook/outcome?key=wrong", { contact_id: target, customData: { outcome: "No Answer" } });
   ok(r.status === 403, "webhook with wrong key refused");
@@ -200,6 +200,41 @@ await runWorker(0.0005, async () => {
   ok(contacts.filter(c => c.stage === "st-ct").every(c => !c.assignedTo), "after Ort's hold ends, all owners cleared");
   ok((await b("/api/queue/status")).held === 0, "status shows empty queue");
   ok(!owner(fu), "Follow Up hold ended: owner cleared, lead back in the pool");
+  // Email Collected: the lead stays with the rep for the (shortened) 2-week sequence, then gets tagged and goes back.
+  const E = await build(b, { zone: "Central", size: 10 });
+  const em = E.leads[0].id, emBooked = E.leads[1].id;
+  const tagsOf = id => contacts.find(c => c.id === id).tags;
+  let r;
+  for (const id of [em, emBooked]) {
+    contacts.find(c => c.id === id).tags.push("email sequence"); // the GHL workflow adds this
+    r = await b("/api/hook/outcome?key=hookkey", { contact_id: id, customData: { disposition: "Email Collected" } });
+  }
+  ok(r.outcome === "email", "Email Collected disposition logged");
+  // A rep's own lead that was never in a queue.
+  const own = contacts.find(c => c.stage === "st-ct" && !c.assignedTo && !E.leads.some(l => l.id === c.id)); own.assignedTo = "u-js";
+  await b("/api/hook/outcome?key=hookkey", { contact_id: own.id, customData: { disposition: "Email Collected" } });
+  for (let i = 0; i < 3; i++) { await fetch(`http://127.0.0.1:${PORT}/__scheduled?cron=*/2+*+*+*+*`); await sleep(300); }
+  ok(owner(em) === "u-ort" && !tagsOf(em).includes("call queue"), "Email Collected: out of the dialer, rep stays owner");
+  await b("/api/hook/outcome?key=hookkey", { contact_id: em, customData: { outcome: "No Answer" } });
+  await fetch(`http://127.0.0.1:${PORT}/__scheduled?cron=*/2+*+*+*+*`); await sleep(300);
+  ok(owner(em) === "u-ort", "another call result during the sequence keeps the rep as owner");
+  r = await b("/api/queue/release", {});
+  const mac = client(); await mac("/api/login", { email: "mac@test.com", password: "password1234" });
+  const M = await build(mac, { zone: "Central", size: 30 });
+  ok(!M.leads.some(l => [em, emBooked, own.id].includes(l.id)), "leads in an email sequence stay out of other reps' queues");
+  await mac("/api/queue/release", {});
+  appts[emBooked] = [{ startTime: new Date(Date.now() + 86400000).toISOString(), appointmentStatus: "confirmed" }];
+  await sleep(2800);
+  for (let i = 0; i < 8; i++) { await fetch(`http://127.0.0.1:${PORT}/__scheduled?cron=*/2+*+*+*+*`); await sleep(300); }
+  ok(!owner(em) && tagsOf(em).includes("email sequence done") && !tagsOf(em).includes("email sequence"), "sequence ended: tagged done, owner cleared, back in the pool");
+  ok(log.notes.some(n => n.id === em && /already got the full email sequence/.test(n.body)), "a note on the contact tells future reps");
+  ok(!owner(own.id) && tagsOf(own.id).includes("email sequence done"), "rep's own lead: same handoff after the sequence");
+  ok(owner(emBooked) === "u-ort" && !tagsOf(emBooked).includes("email sequence done"), "booked during the sequence: owner kept, not marked done");
+  const M2 = await build(mac, { zone: "Central", size: 30 });
+  ok(M2.leads.find(l => l.id === own.id)?.emailed === true, "queue shows 'Emailed before' on that lead");
+  r = await mac("/api/hook/outcome?key=hookkey", { contact_id: em, customData: { disposition: "Email Collected" } });
+  ok(r.alreadyEmailed === true, "collecting the email again doesn't start a second sequence (treated as Follow Up)");
+  await mac("/api/queue/release", {});
   // Two reps build at the same moment
   const c1 = client(), c2 = client();
   await c1("/api/signup", { code: "hog", name: "Josh Richmond", email: "josh@test.com", password: "password1234" });
@@ -207,7 +242,7 @@ await runWorker(0.0005, async () => {
   const [X, Y] = await Promise.all([build(c1, { zone: "Eastern", size: 100 }), build(c2, { zone: "Eastern", size: 100 })]);
   const xs = new Set(X.leads.map(l => l.id));
   ok(X.found === 100 && Y.found === 100 && !Y.leads.some(l => xs.has(l.id)), "two reps building at once never share a lead");
-}, ["CALLBACK_DAYS=0.00003"]);
+}, ["CALLBACK_DAYS=0.00003", "EMAIL_HOLD_DAYS=0.00004"]);
 srv.close();
 rmSync(".dev.vars", { force: true });
 console.log(fails ? `\n${fails} FAILED` : "\nAll passed");
