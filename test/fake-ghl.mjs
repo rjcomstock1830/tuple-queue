@@ -1,7 +1,7 @@
 // Fake GHL + Resend for local tests. Holds 600 Eastern leads, 30 Central.
 import http from "node:http";
 const STAGES = { Eastern: "st-et", Central: "st-ct", Mountain: "st-mt", Pacific: "st-pt" };
-export const log = { tags: [], untags: [], workflow: [], emails: [], searches: [], owners: [] };
+export const log = { tags: [], untags: [], workflow: [], emails: [], searches: [], owners: [], notes: [] };
 export const appts = {}; // contactId -> [{ startTime, appointmentStatus }]
 export const USERS = [{ id: "u-josh", email: "josh@test.com", name: "Josh Richmond" }, { id: "u-js", email: "js@test.com", name: "Josh Smith" }, { id: "u-mac", email: "mac@test.com", name: "Mac Tapia" }, { id: "u-ort", email: "ort@test.com", name: "Ort Kelley" }, { id: "u-rog", email: "owner@test.com", name: "Roger" }];
 export const contacts = [];
@@ -37,6 +37,7 @@ export function start(port) {
           return send(res, 200, { contacts: page, total: list.length });
         }
         let m;
+        if ((m = u.pathname.match(/^\/contacts\/([^/]+)\/notes$/)) && req.method === "POST") { log.notes.push({ id: m[1], body: body.body }); return send(res, 201, { note: { id: "n1" } }); }
         if ((m = u.pathname.match(/^\/contacts\/([^/]+)\/appointments$/))) return send(res, 200, { events: appts[m[1]] || [] });
         if ((m = u.pathname.match(/^\/contacts\/([^/]+)$/))) {
           const c = contacts.find(x => x.id === m[1]);

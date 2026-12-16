@@ -9,7 +9,7 @@ About 30 minutes. Do the GHL steps first, then Cloudflare.
 
 ## 2. Call outcomes (dispositions)
 Settings > Phone System > Voice > Custom Dispositions. The Tuple sub-account uses these seven (names matter, case doesn't):
-No Answer · Voicemail · Follow Up (callback) · Requested Appointment (booked) · Not Interested · Incorrect Number (bad number) · Do Not Call
+No Answer · Voicemail · Follow Up (callback) · Email Collected (14-day email sequence, see README) · Requested Appointment (booked) · Not Interested · Incorrect Number (bad number) · Do Not Call
 
 Follow Up keeps the lead with that rep for 2 days (CALLBACK_DAYS), then anyone can call it. Real follow-up should be a booked appointment.
 

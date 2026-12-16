@@ -11,6 +11,8 @@ Live at queue.tupletools.com (Cloudflare Worker, deploys from `main`). Setup: [S
 4. After each call the rep picks an outcome in the GHL dialer. A GHL workflow posts it to `/api/hook/outcome`, which releases the hold and applies the rest period.
 5. Every 2 minutes a cron job sends expired holds back to the pool: tag off, out of the workflow, owner cleared. The owner is never cleared on a booked lead, a lead with a live appointment, a Follow Up still on hold, or a lead someone else now owns.
 
+6. **Email Collected** disposition: the lead leaves the dialer but stays with that rep for 14 days while the GHL workflow "Tuple Email Booking Sequence - Claude" emails it (tag `email sequence`). Other call results in that window don't take it away. If it isn't booked by day 14, the Queue tags it `email sequence done`, adds a contact note, clears the owner and it goes back to the pool. The workflow never enrolls a contact tagged `email sequence done`, the Queue shows "Emailed before" on it, and logging Email Collected on it again counts as a Follow Up.
+
 ## Rules (wrangler.toml)
 | Setting | Default |
 | --- | --- |
@@ -19,6 +21,7 @@ Live at queue.tupletools.com (Cloudflare Worker, deploys from `main`). Setup: [S
 | MAX_TRIES / TRIES_REST_DAYS | 5 / 30 |
 | NOT_INTERESTED_DAYS | 90 |
 | CALLBACK_DAYS | 2 |
+| EMAIL_HOLD_DAYS | 14 |
 | WHALE_REVIEWS | 800 |
 
 Big-brand names live in `src/brands.js`.

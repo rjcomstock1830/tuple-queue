@@ -8,6 +8,7 @@ export function rules(env) {
     triesRestDays: n(env.TRIES_REST_DAYS, 30),
     notInterestedDays: n(env.NOT_INTERESTED_DAYS, 90),
     callbackDays: n(env.CALLBACK_DAYS, 2),
+    emailDays: n(env.EMAIL_HOLD_DAYS, 14),
     outcomeCleanupMinutes: n(env.OUTCOME_CLEANUP_MINUTES, 15),
   };
 }

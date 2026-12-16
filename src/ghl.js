@@ -133,11 +133,25 @@ function slim(c, f) {
 
 export const queueTag = env => String(env.QUEUE_TAG || "call queue").toLowerCase();
 
+// Tags the GHL email booking sequence uses. "email sequence" = running (the workflow adds it),
+// "email sequence done" = finished without a booking (the Queue adds it, and the workflow never re-enrolls it).
+export const emailTag = env => String(env.EMAIL_TAG || "email sequence").toLowerCase();
+export const emailDoneTag = env => String(env.EMAIL_DONE_TAG || "email sequence done").toLowerCase();
+
 export const addTag = (env, id, tag) =>
   ghl(env, `/contacts/${encodeURIComponent(id)}/tags`, { method: "POST", body: JSON.stringify({ tags: [tag] }) });
 
 export const removeTag = (env, id, tag) =>
   ghl(env, `/contacts/${encodeURIComponent(id)}/tags`, { method: "DELETE", body: JSON.stringify({ tags: [tag] }) });
+
+const addNote = (env, id, body) =>
+  ghl(env, `/contacts/${encodeURIComponent(id)}/notes`, { method: "POST", body: JSON.stringify({ body }) });
+
+// Who owns a contact right now (GHL user id), or null.
+export async function ownerOf(env, id) {
+  const r = await ghl(env, `/contacts/${encodeURIComponent(id)}`);
+  return r.ok ? (r.data.contact || {}).assignedTo || null : null;
+}
 
 const setOwner = (env, id, userId) =>
   ghl(env, `/contacts/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ assignedTo: userId }) });
@@ -178,9 +192,13 @@ async function hasAppointment(env, id) {
   return list.some(e => !/cancel|invalid|noshow|no_show/i.test(String(e.appointmentStatus || e.status || "")) && Date.parse(e.startTime || e.start_time || 0) > cutoff);
 }
 
+const niceDate = (t = Date.now()) => new Intl.DateTimeFormat("en-US", { timeZone: "America/Denver", month: "short", day: "numeric", year: "numeric" }).format(new Date(t));
+
 // Takes a lead out of a rep's dialer. Job flags: removeTag (tag + workflow), clearOwner (only if the
-// owner is still that rep and there's no booked appointment). Returns { ok, booked }.
+// owner is still that rep and there's no booked appointment), emailDone (the 2-week email sequence
+// ended: mark it so nobody restarts it). Returns { ok, booked }.
 export async function unqueue(env, id, job) {
+  if (job.emailDone) return emailFinished(env, id, job);
   let contact = null;
   if (job.clearOwner) {
     const c = await ghl(env, `/contacts/${encodeURIComponent(id)}`);
@@ -205,4 +223,27 @@ export async function unqueue(env, id, job) {
 export async function requeue(env, id, userId) {
   await Promise.all([removeTag(env, id, queueTag(env)), leaveWorkflow(env, id)]);
   return enqueue(env, id, userId);
+}
+
+// Two weeks of emails ended. Booked in the meantime: leave it alone. Otherwise tag + note it,
+// so every rep sees it already had the sequence, and hand it back to the pool.
+async function emailFinished(env, id, job) {
+  const c = await ghl(env, `/contacts/${encodeURIComponent(id)}`);
+  if (c.status === 404 || c.status === 400) return { ok: true };
+  if (!c.ok) return { ok: false };
+  const contact = c.data.contact || {};
+  if (await hasAppointment(env, id)) return { ok: true, booked: true };
+  const tags = (contact.tags || []).map(t => String(t).toLowerCase());
+  let ok = true;
+  if (!tags.includes(emailDoneTag(env))) {
+    const [t, n] = await Promise.all([
+      addTag(env, id, emailDoneTag(env)),
+      addNote(env, id, `Email sequence finished ${niceDate()} with no booking, so this lead is back in the pool. `
+        + `It already got the full email sequence: don't collect the email again or restart it. Call and book the visibility check directly.`),
+    ]);
+    ok = gone(t) && gone(n);
+  }
+  if (tags.includes(emailTag(env))) ok = gone(await removeTag(env, id, emailTag(env))) && ok;
+  if (job.user && contact.assignedTo === job.user) ok = gone(await setOwner(env, id, null)) && ok;
+  return { ok };
 }

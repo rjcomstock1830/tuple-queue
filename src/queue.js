@@ -33,8 +33,8 @@ export class QueueState extends DurableObject {
   _job(id, tag, notBefore = 0, opts = {}) {
     if (!tag) return;
     const old = this.jobs.get(id);
-    const j = { tag, user: opts.user || null, removeTag: opts.removeTag !== false, clearOwner: !!opts.clearOwner, at: Date.now(), notBefore };
-    if (old && !old.started && old.user === j.user) j.removeTag = j.removeTag || old.removeTag;
+    const j = { tag, user: opts.user || null, removeTag: opts.removeTag !== false, clearOwner: !!opts.clearOwner, emailDone: !!opts.emailDone, at: Date.now(), notBefore };
+    if (old && !old.started && old.user === j.user) { j.removeTag = j.removeTag || old.removeTag; j.emailDone = j.emailDone || !!old.emailDone; }
     this.jobs.set(id, j); this.ctx.storage.put("j:" + id, j);
   }
   async markBooked(id) {
@@ -48,6 +48,8 @@ export class QueueState extends DurableObject {
     const s = this.leads.get(id);
     if (!s) return null;
     if (s.done) return s.done;
+    // In a rep's 2-week email sequence: theirs, nobody else's (not even a fresh queue of their own).
+    if (s.hold?.kind === "email" && s.hold.until > now) return "email";
     if (s.restUntil && s.restUntil > now) return "resting";
     if (s.hold && s.hold.until > now) {
       if (s.hold.kind === "callback") return "callback";
@@ -61,7 +63,7 @@ export class QueueState extends DurableObject {
   async claim(rep, candidateIds, n, cfg, ownedIds = []) {
     const now = Date.now();
     const owned = new Set(ownedIds);
-    const picked = [], counts = { held: 0, resting: 0, callback: 0, booked: 0, dnc: 0, bad: 0, owned: 0 };
+    const picked = [], counts = { held: 0, resting: 0, callback: 0, email: 0, booked: 0, dnc: 0, bad: 0, owned: 0 };
     for (const id of candidateIds) {
       // Owned by this rep but not in their current queue: theirs for another reason (booked). Skip.
       const h = this.leads.get(id)?.hold;
@@ -134,9 +136,13 @@ export class QueueState extends DurableObject {
     const holder = s.hold?.rep || meta.repEmail || null;
     const holderName = s.hold?.name || meta.repName || null;
     const tag = s.hold?.tag || meta.tag || null;
-    const user = s.hold?.user || null;
+    const user = s.hold?.user || meta.user || null;
+    // A lead in its email sequence stays with that rep through any other call result,
+    // unless it's booked, Do Not Call or a bad number.
+    const emailHold = s.hold?.kind === "email" && s.hold.until > now ? s.hold : null;
     s.last = { outcome, at: now, rep: holder, name: holderName };
     s.hold = null;
+    let repeatEmail = false;
     switch (outcome) {
       case "booked": s.done = "booked"; break;
       case "dnc": s.done = "dnc"; break;
@@ -145,21 +151,34 @@ export class QueueState extends DurableObject {
       case "callback":
         s.hold = { kind: "callback", rep: holder, name: holderName, tag, user, at: now, until: now + cfg.callbackDays * DAY };
         break;
+      case "email":
+        if (emailHold) { s.hold = emailHold; break; }
+        // Already went through the sequence once: no second sequence. Treat it as a Follow Up.
+        if (s.emailDone) {
+          repeatEmail = true;
+          s.hold = { kind: "callback", rep: holder, name: holderName, tag, user, at: now, until: now + cfg.callbackDays * DAY };
+          break;
+        }
+        s.hold = { kind: "email", rep: holder, name: holderName, tag, user, at: now, until: now + cfg.emailDays * DAY };
+        s.emailAt = now;
+        break;
       default: // no answer, voicemail, talked with no result
         s.tries = (s.tries || 0) + 1;
         if (s.tries >= cfg.maxTries) { s.restUntil = now + cfg.triesRestDays * DAY; s.tries = 0; }
         else s.restUntil = now + cfg.noAnswerDays * DAY;
     }
+    if (emailHold && !s.done) s.hold = emailHold;
     this.leads.set(id, s); this._save(id);
+    const keepOwner = ["booked", "callback", "email"].includes(outcome) || !!(emailHold && !s.done);
     // Take it out of the rep's dialer 15 minutes later, so the dialer isn't disturbed mid-call.
     // Booked and Follow Up leads keep the rep as owner; the rest go back to unassigned.
-    if (tag) this._job(id, tag, now + cfg.outcomeCleanupMinutes * 60000, { user, clearOwner: !["booked", "callback"].includes(outcome) });
+    if (tag) this._job(id, tag, now + cfg.outcomeCleanupMinutes * 60000, { user, clearOwner: !keepOwner });
     // Per-rep daily stats.
     const key = `stat:${today(now)}:${holder || "unknown"}`;
     const st = (await this.ctx.storage.get(key)) || { name: holderName, calls: 0 };
     st.calls++; st[outcome] = (st[outcome] || 0) + 1; if (holderName) st.name = holderName;
     await this.ctx.storage.put(key, st);
-    return { tag, rep: holder, state: s };
+    return { tag, rep: holder, state: s, repeatEmail };
   }
 
   // Owner reset for one lead (for example a booking that fell through).
@@ -174,6 +193,9 @@ export class QueueState extends DurableObject {
         if (s.hold.kind === "queue") { this._job(id, s.hold.tag, 0, { user: s.hold.user, clearOwner: true }); n++; }
         // A Follow Up hold ran out: the lead stops being this rep's (its tag is already gone).
         else if (s.hold.kind === "callback" && s.hold.user) this._job(id, s.hold.tag || "callback", 0, { user: s.hold.user, removeTag: false, clearOwner: true });
+        // Two weeks of emails with no booking: mark it in GHL (tag + note) so no rep restarts the
+        // sequence, then it goes back to the pool (owner cleared unless it has an appointment).
+        else if (s.hold.kind === "email") { s.emailDone = now; this._job(id, s.hold.tag || "email", 0, { user: s.hold.user, removeTag: false, clearOwner: true, emailDone: true }); }
         s.hold = null; this._save(id);
       }
     }
@@ -190,7 +212,7 @@ export class QueueState extends DurableObject {
       if (j.notBefore && j.notBefore > now) continue;
       if (j.started && now - j.started < 120000) continue; // another runner has it
       j.started = now; this.ctx.storage.put("j:" + id, j);
-      out.push({ id, tag: j.tag, user: j.user, removeTag: j.removeTag, clearOwner: j.clearOwner, started: now });
+      out.push({ id, tag: j.tag, user: j.user, removeTag: j.removeTag, clearOwner: j.clearOwner, emailDone: j.emailDone, started: now });
     }
     return out;
   }
@@ -212,7 +234,7 @@ export class QueueState extends DurableObject {
     const now = Date.now();
     return ids.filter(id => this.jobs.has(id) && this.jobs.get(id).tag !== tag).map(id => {
       const j = this.jobs.get(id); j.started = now; this.ctx.storage.put("j:" + id, j);
-      return { id, tag: j.tag, user: j.user, removeTag: j.removeTag, clearOwner: j.clearOwner, started: now };
+      return { id, tag: j.tag, user: j.user, removeTag: j.removeTag, clearOwner: j.clearOwner, emailDone: j.emailDone, started: now };
     });
   }
 
@@ -223,9 +245,10 @@ export class QueueState extends DurableObject {
     for (const [id, s] of this.leads) if (s.hold?.kind === "queue" && s.hold.rep === email && s.hold.until > now) held.push({ id, rank: s.hold.rank, until: s.hold.until });
     held.sort((a, b) => a.rank - b.rank);
     const callbacks = [...this.leads.values()].filter(s => s.hold?.kind === "callback" && s.hold.rep === email && s.hold.until > now).length;
+    const emailing = [...this.leads.values()].filter(s => s.hold?.kind === "email" && s.hold.rep === email && s.hold.until > now).length;
     const meta = (await this.ctx.storage.get("rep:" + email)) || null;
     const stats = (await this.ctx.storage.get(`stat:${today(now)}:${email}`)) || { calls: 0 };
-    return { held: held.length, until: held.length ? Math.max(...held.map(h => h.until)) : null, zone: meta?.zone || null, builtAt: meta?.builtAt || null, callbacks, today: stats };
+    return { held: held.length, until: held.length ? Math.max(...held.map(h => h.until)) : null, zone: meta?.zone || null, builtAt: meta?.builtAt || null, callbacks, emailing, today: stats };
   }
 
   // Owner view: today's (or a given day's) numbers for every rep, plus pool health.
@@ -234,15 +257,16 @@ export class QueueState extends DurableObject {
     const rows = [];
     for (const [k, v] of await this.ctx.storage.list({ prefix: `stat:${d}:` })) rows.push({ email: k.split(":").slice(2).join(":"), ...v });
     const now = Date.now();
-    let held = 0, resting = 0, callbacks = 0, booked = 0, dnc = 0;
+    let held = 0, resting = 0, callbacks = 0, emailing = 0, booked = 0, dnc = 0;
     for (const s of this.leads.values()) {
       if (s.done === "booked") booked++;
       else if (s.done) dnc++;
       else if (s.hold?.kind === "queue" && s.hold.until > now) held++;
       else if (s.hold?.kind === "callback" && s.hold.until > now) callbacks++;
+      else if (s.hold?.kind === "email" && s.hold.until > now) emailing++;
       else if (s.restUntil > now) resting++;
     }
-    return { day: d, reps: rows, pool: { held, resting, callbacks, booked, removed: dnc, tracked: this.leads.size, tagRemovalsWaiting: this.jobs.size } };
+    return { day: d, reps: rows, pool: { held, resting, callbacks, emailing, booked, removed: dnc, tracked: this.leads.size, tagRemovalsWaiting: this.jobs.size } };
   }
 }
 
