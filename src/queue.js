@@ -127,6 +127,18 @@ export class QueueState extends DurableObject {
     return n;
   }
 
+  // Offboarding (Onboard tool): queue holds go back to the pool like a release; Follow Up and
+  // Email Collected holds are hot leads, so their ids go back to Onboard (which reassigns the owner).
+  async offboardRep(email) {
+    const now = Date.now();
+    const released = await this.releaseRep(email);
+    const hot = [];
+    for (const [id, s] of this.leads) {
+      if ((s.hold?.kind === "callback" || s.hold?.kind === "email") && s.hold.rep === email && s.hold.until > now) { hot.push(id); s.hold = null; this._save(id); }
+    }
+    return { released, hot };
+  }
+
   // A call outcome from GHL. Returns the tag to remove (if any) and what happened.
   async outcome(id, outcome, cfg, meta = {}) {
     const now = Date.now();
