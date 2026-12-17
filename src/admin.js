@@ -1,13 +1,19 @@
 // Private admin calls for the Tuple Onboard tool (offboarding a rep). Reachable ONLY through a
 // Cloudflare service binding from another Worker in this account, never from the internet.
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { getUser, removeUser, normEmail } from "./accounts.js";
+import { getUser, removeUser, listUsers, normEmail } from "./accounts.js";
 import { queueStore } from "./queue.js";
 
 export class Admin extends WorkerEntrypoint {
   async findUser(email) {
     const u = await getUser(this.env, email);
     return u ? { email: u.email, name: u.name || "", role: u.role || "" } : null;
+  }
+  // Every login except the owner's, so Onboard can match a rep by name when their tool email differs.
+  async listLogins() {
+    const owner = normEmail(this.env.OWNER_EMAIL);
+    return (await listUsers(this.env)).filter(u => u.role !== "admin" && normEmail(u.email) !== owner)
+      .map(u => ({ email: u.email, name: u.name || "" }));
   }
   // Deletes their account; their next request is signed out (sessions are checked against the account list).
   async offboard(email) {
