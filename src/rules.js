@@ -2,7 +2,7 @@
 export function rules(env) {
   const n = (v, d) => (Number.isFinite(Number(v)) && v !== "" && v != null ? Number(v) : d);
   return {
-    holdHours: n(env.HOLD_HOURS, 24),
+    holdHours: n(env.HOLD_HOURS, 72),
     maxDials: n(env.MAX_DIALS, 3),          // no answer/voicemail: dials per lead per queue before it goes back to the pool
     redialMinutes: n(env.REDIAL_MINUTES, 2), // no answer/voicemail: back in the rep's Manual Actions after this
     notInterestedDays: n(env.NOT_INTERESTED_DAYS, 90),

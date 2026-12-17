@@ -28,7 +28,9 @@ EXCLUDE_TAGS = "do not call,dnc,booked,client,customer,not interested,email sequ
 WHALE_REVIEWS = "800"
 
 # Queue rules
-HOLD_HOURS = "24"            # a queued lead is held for one rep this long; uncalled leads then go straight back to the pool
+HOLD_HOURS = "72"            # a queued lead is held for one rep this long; uncalled leads then go straight back to the pool
+# Pipeline stages reps can NOT pull into a queue (comma separated). Batch Lists are always left out.
+PIPELINE_SKIP_STAGES = "closed won"
 MAX_DIALS = "3"              # no answer or voicemail: no rest; redial up to this many times per queue, then back to the pool
 REDIAL_MINUTES = "2"         # no answer or voicemail: back at the end of the rep's Manual Actions after this many minutes
 NOT_INTERESTED_DAYS = "90"

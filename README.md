@@ -17,6 +17,8 @@ Live at queue.tupletools.com (Cloudflare Worker, deploys from `main`). Setup: [S
 | Setting | Default |
 | --- | --- |
 | HOLD_HOURS | 24 |
+| HOLD_HOURS | 72 (uncalled new leads go back to the pool after 3 days) |
+| PIPELINE_SKIP_STAGES | closed won (pipeline stages reps can't queue) |
 | MAX_DIALS | 3 (no answer/voicemail: no rest; the lead goes back to the end of the rep's Manual Actions, up to this many dials per queue, then back to the pool) |
 | REDIAL_MINUTES | 2 |
 | NOT_INTERESTED_DAYS | 90 |
@@ -28,3 +30,6 @@ Big-brand names live in `src/brands.js`.
 
 ## Test
 `npm install && npm test` runs the Worker against a fake GHL (`test/fake-ghl.mjs`).
+
+## Pipeline leads (2026-12-17)
+Besides new Batch List leads, reps can add people already in the pipeline (Appointment Booked, No Show, Agreement Sent, any stage after the Batch Lists except Closed Won) to their queue. Pick a count or All per stage, and mix and match with new leads in one build. Only the rep's own and unassigned leads are offered. Every build adds to the queue; nothing in it is erased. Pipeline leads never expire back to the pool and never lose their owner (release or 3 no-answers just takes them out of the dialer).

@@ -55,9 +55,14 @@ export async function loadSetup(env, fresh = false) {
   }
   const cfs = fields.ok ? (fields.data.customFields || []) : [];
   const field = label => cfs.find(x => norm(x.name) === norm(label))?.id || null;
+  // Every other stage of the same pipeline, in board order: "pipeline leads" reps can queue
+  // (booked calls, no shows, agreements out...). Batch List and Closed Won stay out.
+  const batchIds = new Set(Object.values(stages).filter(Boolean).map(s => s.id));
+  const skip = String(env.PIPELINE_SKIP_STAGES || "closed won").toLowerCase().split(",").map(norm).filter(Boolean);
+  const followStages = pipeline ? (pipeline.stages || []).filter(s => !batchIds.has(s.id) && !skip.includes(norm(s.name))).map(s => ({ id: s.id, name: s.name })) : [];
   SETUP = {
     pipeline: pipeline ? { id: pipeline.id, name: pipeline.name } : null,
-    stages,
+    stages, followStages,
     fields: {
       score: field(env.SCORE_FIELD || "Lead Score"),
       grade: field("Lead Letter Grade") || field("Lead Grade"),
@@ -77,8 +82,8 @@ function fieldValue(contact, id) {
 
 // Every open, unowned lead sitting in one time zone's Batch List stage.
 // Pages of 500 with searchAfter. Stops at maxPages to stay inside Cloudflare's per-request limit.
-export async function fetchPool(env, setup, zone, maxPages = 20, ownerId = null) {
-  const stage = setup.stages[zone];
+export async function fetchPool(env, setup, zone, maxPages = 20, ownerId = null, stageOverride = null) {
+  const stage = stageOverride || setup.stages[zone];
   if (!setup.pipeline || !stage) throw new Error(`Can't find the "${stageNames(env)[zone]}" stage in GHL.`);
   const out = [];
   let searchAfter = null, pages = 0, total = null;
@@ -252,4 +257,21 @@ async function emailFinished(env, id, job) {
   if (tags.includes(emailTag(env))) ok = gone(await removeTag(env, id, emailTag(env))) && ok;
   if (job.user && contact.assignedTo === job.user) ok = gone(await setOwner(env, id, null)) && ok;
   return { ok };
+}
+
+// How many open leads in a stage this rep could queue (theirs or unowned). One small search.
+export async function stageCount(env, setup, stageId, ownerId) {
+  const r = await ghl(env, "/contacts/search", { method: "POST", body: JSON.stringify({
+    locationId: env.GHL_LOCATION_ID, pageLimit: 1, page: 1,
+    filters: [
+      ownerId ? { group: "OR", filters: [{ field: "assignedTo", operator: "not_exists" }, { field: "assignedTo", operator: "eq", value: ownerId }] }
+        : { field: "assignedTo", operator: "not_exists" },
+      { field: "opportunities", operator: "nested", value: [
+        { field: "pipelineId", operator: "eq", value: setup.pipeline.id },
+        { field: "pipelineStageId", operator: "eq", value: stageId },
+        { field: "status", operator: "eq", value: "open" },
+      ] },
+    ],
+  }) });
+  return r.ok ? (r.data.total ?? (r.data.contacts || []).length) : null;
 }

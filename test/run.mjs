@@ -64,7 +64,7 @@ await runWorker(12, async () => {
   const sc = shortLogin.headers.get("set-cookie") || "";
   const raw2 = await fetch(`http://127.0.0.1:${PORT}/api/me`, { headers: { Cookie: sc.split(";")[0] } });
   ok(!/Max-Age/.test(sc) && !/Max-Age/.test(raw2.headers.get("set-cookie") || ""), "unchecked: short session stays short when renewed");
-  const drain = async c => { for (let i = 0; i < 40; i++) { const x = await c("/api/queue/cleanup", {}); if (!x.ran) break; } };
+  const drain = async c => { for (let i = 0; i < 120; i++) { const x = await c("/api/queue/cleanup", {}); if (!x.ran) break; } };
 
   const A = await build(a, { zone: "Eastern", size: 60, whales: "skip" });
   ok(A.found === 60, `A gets 60 Eastern leads (found ${A.found})`);
@@ -82,16 +82,11 @@ await runWorker(12, async () => {
   ok(B.found === 60 && overlap.length === 0, `B gets 60 different leads (overlap ${overlap.length})`);
   ok(B.poolTotal <= 600 - 59, `A's queued leads (owned by A) aren't even offered to B (pool ${B.poolTotal})`);
 
-  // A shrinks the queue: 40 released, cleared from the dialer.
-  const before = log.untags.length;
+  // Adding more never erases (Rog 2026-12-17): A adds 20 more on top of the first 60.
   const A2 = await build(a, { zone: "Eastern", size: 20 });
-  ok(A2.released === 40 || A2.released === 39, `A's smaller queue released ${A2.released}`);
-  ok(A2.leads.every(l => !l.isNew || l.id === "et50"), "kept leads (already A's) aren't re-sent");
-  ok(A2.leads.map(l => l.id).join() === A.leads.slice(0, 20).map(l => l.id).filter(x => x !== "et50").concat(A2.leads.length > 19 ? [] : []).slice(0, A2.leads.length).join() || A2.leads.slice(0, 19).every(l => ids.has(l.id)), "rebuild keeps A's best leads");
-  await drain(a);
-  const releasedIds = A.leads.map(l => l.id).filter(x => !A2.leads.some(l => l.id === x) && x !== "et50");
-  ok(log.untags.length - before >= 39 && releasedIds.every(x => !owner(x)), `released leads untagged, owner cleared (${log.untags.length - before})`);
-  ok(A2.leads.filter(l => l.id !== "et50").every(l => owner(l.id) === "u-josh"), "kept leads still owned by A");
+  ok(A2.released === 0 && A2.found === 20 && A2.leads.every(l => !ids.has(l.id)), `adding 20 more keeps the first 60 and adds 20 different ones (released ${A2.released}, found ${A2.found})`);
+  ok(A.leads.filter(l => l.id !== "et50").every(l => owner(l.id) === "u-josh") && A2.leads.every(l => owner(l.id) === "u-josh"), "all 80 are A's");
+  ok((await a("/api/queue/status")).held >= 79, "A's status shows the whole queue");
 
   // Call outcomes
   // GHL disposition names in the Tuple sub-account
@@ -153,8 +148,29 @@ await runWorker(12, async () => {
 
   r = await a("/api/queue/release", {});
   await drain(a);
-  ok(r.released === 30 && (await a("/api/queue/status")).held === 0, `release my queue (${r.released})`);
+  ok(r.released >= 100 && (await a("/api/queue/status")).held === 0, `release my queue (${r.released})`);
   ok(contacts.filter(c => c.stage === "st-ct").every(c => !c.assignedTo), "released leads have no owner");
+  // Pipeline leads (Rog 2026-12-17): any later stage, the rep's own + unowned, mix and match, owners kept.
+  const stg = await b("/api/queue/stages");
+  const ns = stg.stages.find(x => x.name === "No Show"), ag = stg.stages.find(x => x.name === "Agreement Sent");
+  ok(ns && ag && !stg.stages.some(x => /Batch List|Closed Won/.test(x.name)), "pipeline stages listed (no Batch Lists, no Closed Won)");
+  ok(ns.count === 5 && ag.count === 12, `stage counts are the rep's own + unowned (${ns.count}, ${ag.count})`);
+  const heldBefore = (await b("/api/queue/status")).held;
+  const N = await build(b, { stageId: ns.id, size: "all" });
+  const nIds = N.leads.map(l => l.id).sort().join();
+  ok(N.found === 4 && nIds === "ns0,ns1,ns2,ns5", `All No Shows: own + unowned, no DNC, not another rep's (${nIds})`);
+  ok(["ns0", "ns1", "ns2", "ns5"].every(x => owner(x) === "u-js" && contacts.find(c => c.id === x).tags.includes("call queue")) && owner("ns3") === "u-josh", "No Shows in B's dialer; another rep's No Show untouched");
+  const G = await build(b, { stageId: ag.id, size: 5 });
+  ok(G.found === 5 && G.released === 0, "mix and match: 5 Agreement Sent added on top");
+  const stB = await b("/api/queue/status");
+  ok(stB.held === heldBefore + 9 && stB.pipeline === 9, `nothing erased: queue grew by 9 (${heldBefore} -> ${stB.held}, pipeline ${stB.pipeline})`);
+  for (const o of ["No Answer", "Voicemail", "No Answer"]) { await b("/api/hook/outcome?key=hookkey", { contact_id: "ns2", customData: { outcome: o } }); await drain(b); }
+  ok(owner("ns2") === "u-js" && !contacts.find(c => c.id === "ns2").tags.includes("call queue"), "pipeline lead after 3 no-answers: out of the dialer but still B's");
+  await b("/api/queue/release", {}); await drain(b);
+  ok(["ns0", "ns1", "ns5"].every(x => owner(x) === "u-js" && !contacts.find(c => c.id === x).tags.includes("call queue")), "release: pipeline leads leave the dialer and stay B's");
+  r = await b("/api/queue/build", { stageId: "nope", size: 5 });
+  ok(r.status === 500 && /stage/.test(r.error), "unknown stage refused");
+
   // A rep whose email isn't a GHL user gets a clear message
   const z = client();
   await z("/api/signup", { code: "hog", name: "Zed New", email: "zed@test.com", password: "password1234" });

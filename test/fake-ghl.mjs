@@ -13,6 +13,11 @@ for (let i = 0; i < 600; i++) contacts.push({ id: `et${i}`, companyName: i < 3 ?
   assignedTo: i === 14 ? "user1" : undefined, stage: STAGES.Eastern });
 for (let i = 0; i < 30; i++) contacts.push({ id: `ct${i}`, companyName: `Central Biz ${i} Roofing`, phone: `+1666000${i}`, tags: ["roofers"], customFields: [{ id: "cf-score", value: 50 + i }], stage: STAGES.Central });
 
+// Pipeline leads: No Show (some owned by reps, one DNC) and Agreement Sent.
+for (let i = 0; i < 6; i++) contacts.push({ id: `ns${i}`, companyName: `No Show Co ${i}`, phone: `+1777000${i}`, tags: i === 4 ? ["booked", "do not call"] : ["booked"], customFields: [{ id: "cf-score", value: 80 - i }],
+  assignedTo: i < 2 ? "u-js" : i === 3 ? "u-josh" : undefined, stage: "st-ns" });
+for (let i = 0; i < 12; i++) contacts.push({ id: `as${i}`, companyName: `Agreement Co ${i}`, phone: `+1888000${i}`, tags: ["booked", "client"], customFields: [{ id: "cf-score", value: 70 }], assignedTo: i < 3 ? "u-js" : undefined, stage: "st-as" });
+
 function send(res, code, data) { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); }
 export function start(port) {
   return new Promise(r => {
@@ -22,7 +27,8 @@ export function start(port) {
         const u = new URL(req.url, "http://x");
         if (u.pathname === "/emails") { log.emails.push(body); return send(res, 200, { id: "e1" }); }
         if (u.pathname === "/opportunities/pipelines") return send(res, 200, { pipelines: [{ id: "p1", name: "Sales Pipeline", stages: [
-          { id: "st-et", name: "Batch List ET" }, { id: "st-ct", name: "Batch List CT" }, { id: "st-mt", name: "Batch List MT" }, { id: "st-pt", name: "Batch List PT" }] }] });
+          { id: "st-et", name: "Batch List ET" }, { id: "st-ct", name: "Batch List CT" }, { id: "st-mt", name: "Batch List MT" }, { id: "st-pt", name: "Batch List PT" },
+          { id: "st-ns", name: "No Show" }, { id: "st-as", name: "Agreement Sent" }, { id: "st-cw", name: "Closed Won" }] }] });
         if (/\/locations\/.+\/customFields/.test(u.pathname)) return send(res, 200, { customFields: [{ id: "cf-score", name: "Lead Score" }, { id: "cf-rev", name: "Review Count" }] });
         if (u.pathname === "/users/") return send(res, 200, { users: USERS });
         if (u.pathname === "/contacts/search") {

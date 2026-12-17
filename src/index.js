@@ -4,7 +4,7 @@ import { login, logoutCookie, currentRep, sessionFor } from "./auth.js";
 import { getUser, setPassword, addUser, approveUser, removeUser, listUsers, makeToken, useToken, peekToken, checkPassword, passwordProblem, normEmail, validEmail, setQueueTag, queueTagFor, setGhlUser } from "./accounts.js";
 import { sendEmail, linkEmail } from "./email.js";
 import { isLocked, noteFailure, tooManyLinks } from "./usage.js";
-import { loadSetup, fetchPool, enqueue, unqueue, requeue, ghlUsers, stageNames, ZONES, ownerOf, emailDoneTag } from "./ghl.js";
+import { loadSetup, fetchPool, enqueue, unqueue, requeue, ghlUsers, stageNames, ZONES, ownerOf, emailDoneTag, stageCount } from "./ghl.js";
 import { isWhale } from "./brands.js";
 import { queueStore, rules, outcomeOf, OUTCOME_LABELS } from "./queue.js";
 import PAGE from "./page.html";
@@ -140,6 +140,55 @@ async function buildQueue(env, rep, input) {
   };
 }
 
+// Pipeline leads: people already worked (booked, no show, agreement sent...). One stage per call;
+// the app calls once per stage the rep picked. Adds to the queue (never swaps other leads out),
+// takes the rep's own leads plus unowned ones, and never changes or clears an owner.
+const PIPELINE_MAX = 500;
+async function buildPipeline(env, rep, input) {
+  const setup = await loadSetup(env);
+  const stage = (setup.followStages || []).find(s => s.id === String(input.stageId || ""));
+  if (!stage) throw new Error("That pipeline stage wasn't found. Refresh and pick it again.");
+  const all = input.size === "all";
+  const size = all ? PIPELINE_MAX : Math.round(Number(input.size));
+  if (!(size >= 1 && size <= PIPELINE_MAX)) throw new Error(`Pick 1 to ${PIPELINE_MAX} leads, or All.`);
+  const store = queueStore(env);
+  await store.expire();
+  await runJobs(env, 2);
+  const pool = await fetchPool(env, setup, null, Number(env.MAX_SEARCH_PAGES || 15), rep.user, stage);
+  const dnc = ["do not call", "dnc"];
+  const skipped = { noPhone: 0, excluded: 0 };
+  const candidates = [];
+  for (const lead of pool.leads) {
+    if (!lead.phone || lead.dnd) { skipped.noPhone++; continue; }
+    if (lead.tags.some(t => dnc.includes(t))) { skipped.excluded++; continue; }
+    candidates.push(lead);
+  }
+  // The rep's own leads first, then best Lead Score.
+  candidates.sort((a, b) => (b.owner === rep.user) - (a.owner === rep.user) || (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name));
+  const r = await store.claim({ email: rep.email, name: rep.name, tag: rep.tag, user: rep.user, zone: stage.name }, candidates.map(c => c.id), size, rules(env), [], true);
+  const byId = new Map(candidates.map(c => [c.id, c]));
+  const fresh = new Set(r.fresh);
+  return {
+    pipeline: true, zone: stage.name, stage: stage.name, size: all ? "all" : size, trade: "all",
+    found: r.picked.length, asked: all ? r.picked.length : size,
+    poolTotal: pool.leads.length, poolTruncated: pool.truncated,
+    blocked: r.counts, skipped, released: 0, tag: rep.tag,
+    leads: r.picked.map((id, i) => {
+      const c = byId.get(id);
+      return { id, rank: i + 1, name: c.name, city: c.city, state: c.state, score: c.score, grade: c.grade, reviews: c.reviews, rating: c.rating, website: !!c.website, whale: "", mine: c.owner === rep.user, stage: stage.name, isNew: fresh.has(id) };
+    }),
+  };
+}
+
+// Pipeline stages a rep can pull from, with how many open leads are theirs or unowned.
+async function pipelineStages(env, rep) {
+  const setup = await loadSetup(env);
+  if (!setup.pipeline) return { stages: [] };
+  const list = (setup.followStages || []).slice(0, 30);
+  const counts = await Promise.all(list.map(s => stageCount(env, setup, s.id, rep.user).catch(() => null)));
+  return { stages: list.map((s, i) => ({ id: s.id, name: s.name, count: counts[i] })) };
+}
+
 // Tags leads in rank order so the dialer gets the best ones first. Failed ones go back to the pool.
 async function pushTags(env, rep, ids) {
   ids = ids.slice(0, 5);
@@ -155,9 +204,10 @@ async function pushTags(env, rep, ids) {
   }
   const failed = results.filter(r => !r.ok).map(r => r.id);
   if (failed.length) {
+    // Undo a half-done send: the owner may already be set (pipeline leads keep theirs).
+    const keep = new Set(await store.pipelineIds(failed));
     await store.unclaim(rep.email, failed);
-    // Undo a half-done send: the owner may already be set.
-    for (const id of failed) await unqueue(env, id, { user: rep.user, removeTag: true, clearOwner: true }).catch(() => {});
+    for (const id of failed) await unqueue(env, id, { user: rep.user, removeTag: true, clearOwner: !keep.has(id) }).catch(() => {});
   }
   return { results };
 }
@@ -321,7 +371,12 @@ export default {
         return json({ name: rep.name, email: rep.email, role: rep.role, tag: rep.tag, rules: rules(env), manualActionsUrl: manualActionsUrl(env), zones: ZONES.map(z => ({ zone: z, stage: stages[z] })),
           status: await queueStore(env).repStatus(rep.email) }, 200, { "Set-Cookie": renewed });
       }
-      if (path === "/api/queue/build" && request.method === "POST") { rep.user = await ghlUser(); return json(await buildQueue(env, rep, await body(request))); }
+      if (path === "/api/queue/build" && request.method === "POST") {
+        rep.user = await ghlUser();
+        const input = await body(request);
+        return json(input.stageId ? await buildPipeline(env, rep, input) : await buildQueue(env, rep, input));
+      }
+      if (path === "/api/queue/stages" && request.method === "GET") { rep.user = await ghlUser(); return json(await pipelineStages(env, rep)); }
       if (path === "/api/queue/push" && request.method === "POST") {
         const { ids } = await body(request);
         if (!Array.isArray(ids) || !ids.length) return json({ error: "Nothing to send." }, 400);

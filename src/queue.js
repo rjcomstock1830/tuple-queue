@@ -33,10 +33,13 @@ export class QueueState extends DurableObject {
   _job(id, tag, notBefore = 0, opts = {}) {
     if (!tag) return;
     const old = this.jobs.get(id);
-    const j = { tag, user: opts.user || null, removeTag: opts.removeTag !== false, clearOwner: !!opts.clearOwner, emailDone: !!opts.emailDone, redial: !!opts.redial, at: Date.now(), notBefore };
+    // Pipeline leads (booked, no show, agreement out...) always keep their owner.
+    const keep = !!this.leads.get(id)?.pipeline;
+    const j = { tag, user: opts.user || null, removeTag: opts.removeTag !== false, clearOwner: !!opts.clearOwner && !keep, emailDone: !!opts.emailDone, redial: !!opts.redial, at: Date.now(), notBefore };
     if (old && !old.started && old.user === j.user) { j.removeTag = j.removeTag || old.removeTag; j.emailDone = j.emailDone || !!old.emailDone; }
     this.jobs.set(id, j); this.ctx.storage.put("j:" + id, j);
   }
+  async pipelineIds(ids) { return ids.filter(id => this.leads.get(id)?.pipeline); }
   async markBooked(id) {
     const s = this.leads.get(id) || { tries: 0 };
     s.done = "booked"; s.hold = null; this.leads.set(id, s); this._save(id);
@@ -44,9 +47,15 @@ export class QueueState extends DurableObject {
   _unjob(id) { this.jobs.delete(id); this.ctx.storage.delete("j:" + id); }
 
   // Why a lead can't go in this rep's queue right now (null = free).
-  _blocked(id, email, now) {
+  _blocked(id, email, now, pipeline = false) {
     const s = this.leads.get(id);
     if (!s) return null;
+    if (pipeline) {
+      // Pipeline leads: booked or resting doesn't matter, only DNC / bad numbers and other reps' holds.
+      if (s.done === "dnc" || s.done === "bad") return s.done;
+      if (s.hold && s.hold.until > now && s.hold.rep !== email) return s.hold.kind === "queue" ? "held" : s.hold.kind;
+      return null;
+    }
     if (s.done) return s.done;
     // In a rep's 2-week email sequence: theirs, nobody else's (not even a fresh queue of their own).
     if (s.hold?.kind === "email" && s.hold.until > now) return "email";
@@ -59,8 +68,8 @@ export class QueueState extends DurableObject {
   }
 
   // Builds a rep's queue from candidates already sorted best first.
-  // Old leads of theirs that didn't make the new list are released.
-  async claim(rep, candidateIds, n, cfg, ownedIds = []) {
+  // Adds to their queue; leads already in it are left alone.
+  async claim(rep, candidateIds, n, cfg, ownedIds = [], pipeline = false) {
     const now = Date.now();
     const owned = new Set(ownedIds);
     const picked = [], counts = { held: 0, resting: 0, callback: 0, email: 0, booked: 0, dnc: 0, bad: 0, owned: 0 };
@@ -68,14 +77,16 @@ export class QueueState extends DurableObject {
       // Owned by this rep but not in their current queue: theirs for another reason (booked). Skip.
       const h = this.leads.get(id)?.hold;
       if (owned.has(id) && !(h?.kind === "queue" && h.rep === rep.email && h.until > now)) { counts.owned++; continue; }
-      const why = this._blocked(id, rep.email, now);
+      // Already in this rep's queue: adding never re-picks or erases it, it just stays.
+      if (h?.kind === "queue" && h.rep === rep.email && h.until > now) { counts.queued = (counts.queued || 0) + 1; continue; }
+      const why = this._blocked(id, rep.email, now, pipeline);
       if (why) { counts[why] = (counts[why] || 0) + 1; continue; }
       if (picked.length < n) picked.push(id);
     }
     const pickedSet = new Set(picked);
     // This rep's current queue (unexpired queue holds).
     const mine = [];
-    for (const [id, s] of this.leads) if (s.hold?.kind === "queue" && s.hold.rep === rep.email && s.hold.until > now) mine.push(id);
+    // Every build ADDS to the queue (Rog 2026-12-17): nothing already in it is released or erased.
     let released = 0;
     for (const id of mine) {
       if (pickedSet.has(id)) continue;
@@ -85,6 +96,7 @@ export class QueueState extends DurableObject {
     }
     const fresh = [];
     picked.forEach((id, i) => {
+      { const t = this.leads.get(id) || { tries: 0 }; t.pipeline = pipeline; this.leads.set(id, t); }
       const s = this.leads.get(id) || { tries: 0 };
       const already = s.hold?.kind === "queue" && s.hold.rep === rep.email && s.hold.until > now;
       // A lead still waiting on a tag removal for this same rep keeps its tag: nothing to re-add.
@@ -98,7 +110,8 @@ export class QueueState extends DurableObject {
       if (prev?.kind === "queue" && prev.until <= now) {
         if (prev.tag === rep.tag) pendingSameTag = true; else this._job(id, prev.tag, 0, { user: prev.user, clearOwner: true });
       }
-      s.hold = { kind: "queue", rep: rep.email, name: rep.name, tag: rep.tag, user: rep.user, at: now, until: now + cfg.holdHours * HOUR, rank: i + 1 };
+      // Pipeline leads are the rep's own: they stay in the queue until called or released, no expiry.
+      s.hold = { kind: "queue", rep: rep.email, name: rep.name, tag: rep.tag, user: rep.user, at: now, until: now + (pipeline ? 3650 * 24 : cfg.holdHours) * HOUR, rank: i + 1 };
       this.leads.set(id, s); this._save(id);
       if (!already && !pendingSameTag) fresh.push(id);
     });
@@ -266,13 +279,14 @@ export class QueueState extends DurableObject {
   async repStatus(email) {
     const now = Date.now();
     const held = [];
-    for (const [id, s] of this.leads) if (s.hold?.kind === "queue" && s.hold.rep === email && s.hold.until > now) held.push({ id, rank: s.hold.rank, until: s.hold.until });
+    for (const [id, s] of this.leads) if (s.hold?.kind === "queue" && s.hold.rep === email && s.hold.until > now) held.push({ id, rank: s.hold.rank, until: s.hold.until, pipe: !!s.pipeline });
     held.sort((a, b) => a.rank - b.rank);
     const callbacks = [...this.leads.values()].filter(s => s.hold?.kind === "callback" && s.hold.rep === email && s.hold.until > now).length;
     const emailing = [...this.leads.values()].filter(s => s.hold?.kind === "email" && s.hold.rep === email && s.hold.until > now).length;
     const meta = (await this.ctx.storage.get("rep:" + email)) || null;
     const stats = (await this.ctx.storage.get(`stat:${today(now)}:${email}`)) || { calls: 0 };
-    return { held: held.length, until: held.length ? Math.max(...held.map(h => h.until)) : null, zone: meta?.zone || null, builtAt: meta?.builtAt || null, callbacks, emailing, today: stats };
+    const fresh = held.filter(h => !h.pipe);
+    return { held: held.length, pipeline: held.length - fresh.length, until: fresh.length ? Math.max(...fresh.map(h => h.until)) : null, zone: meta?.zone || null, builtAt: meta?.builtAt || null, callbacks, emailing, today: stats };
   }
 
   // Owner view: today's (or a given day's) numbers for every rep, plus pool health.
