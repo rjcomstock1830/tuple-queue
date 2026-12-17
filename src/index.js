@@ -67,6 +67,7 @@ async function finishJobs(env, store, jobs) {
   await eachLimited(jobs, 4, async j => {
     const r = await unqueue(env, j.id, j).catch(() => ({ ok: false }));
     if (r.booked) await store.markBooked(j.id);
+    if (r.booked || r.noRedial) j.redial = false;
     (r.ok ? done : failed).push(j);
   });
   const again = await store.jobsDone(done, failed);

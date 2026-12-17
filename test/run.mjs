@@ -18,7 +18,7 @@ async function runWorker(holdHours, fn, extra = []) {
   writeFileSync(".dev.vars", [
     `SESSION_SECRET=test-secret-123456`, `OWNER_EMAIL=owner@test.com`, `OWNER_NAME=Rog`, `TEAM_CODE=hog`, `RESEND_API_KEY=re_test`,
     `RESEND_URL_OVERRIDE=http://127.0.0.1:${FAKE}/emails`, `GHL_TOKEN=t`, `GHL_LOCATION_ID=loc1`, `GHL_BASE_OVERRIDE=http://127.0.0.1:${FAKE}`,
-    `HOOK_KEY=hookkey`, `QUEUE_WORKFLOW_ID=wf1`, `HOLD_HOURS=${holdHours}`, `OUTCOME_CLEANUP_MINUTES=0`, ...extra].join("\n"));
+    `HOOK_KEY=hookkey`, `QUEUE_WORKFLOW_ID=wf1`, `HOLD_HOURS=${holdHours}`, `OUTCOME_CLEANUP_MINUTES=0`, `REDIAL_MINUTES=0`, ...extra].join("\n"));
   const w = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--test-scheduled", "--local"], { stdio: ["ignore", "pipe", "pipe"], detached: true });
   let out = ""; w.stdout.on("data", d => out += d); w.stderr.on("data", d => out += d);
   for (let i = 0; i < 60 && !/Ready on/.test(out); i++) await sleep(500);
@@ -120,21 +120,25 @@ await runWorker(12, async () => {
   r = await a("/api/hook/outcome?key=hookkey", { contact_id: B.leads[7].id, customData: { outcome: "No Answer" } });
   await drain(b);
   const L = i => B.leads[i].id;
-  ok(!owner(L(0)) && !contacts.find(c => c.id === L(0)).tags.includes("call queue"), "No Answer: out of B's dialer, owner cleared");
+  ok(owner(L(0)) === "u-js" && contacts.find(c => c.id === L(0)).tags.includes("call queue"), "No Answer: no rest, lead stays B's and goes back in B's dialer");
   ok(owner(L(1)) === "u-js", "Booked: B stays owner");
   ok(!owner(L(2)), "Not Interested: owner cleared");
   ok(owner(L(3)) === "u-js" && !contacts.find(c => c.id === L(3)).tags.includes("call queue"), "Follow Up: out of dialer, B stays owner during the 2-day hold");
   ok(!owner(L(4)) && !owner(L(5)), "Do Not Call / Incorrect Number: owner cleared");
-  ok(owner(L(6)) === "u-js", "has a booked appointment: owner kept even though rep logged Voicemail");
-  ok(owner(L(7)) === "u-josh", "booked with another rep: their ownership is left alone");
+  ok(owner(L(6)) === "u-js" && !contacts.find(c => c.id === L(6)).tags.includes("call queue"), "has a booked appointment: owner kept and no redial even though rep logged Voicemail");
+  ok(owner(L(7)) === "u-josh" && !contacts.find(c => c.id === L(7)).tags.includes("call queue"), "booked with another rep: their ownership is left alone, no redial");
+  // Two more no-answers on lead 0: the 3rd dial sends it back to the pool, still with no rest.
+  for (const o of ["Voicemail", "No Answer"]) { await a("/api/hook/outcome?key=hookkey", { contact_id: L(0), customData: { outcome: o } }); await drain(b); }
+  ok(!owner(L(0)) && !contacts.find(c => c.id === L(0)).tags.includes("call queue"), "3rd no-answer: out of B's dialer and back to the pool");
   const relA = await build(a, { zone: "Eastern", size: 200 });
   const got = new Set(relA.leads.map(l => l.id));
-  ok(![0, 1, 2, 3, 4, 5, 6, 7].some(i => got.has(L(i))), "resting, booked, follow-up, DNC and bad-number leads stay out");
+  ok(![1, 2, 3, 4, 5, 6, 7].some(i => got.has(L(i))), "booked, not-interested, follow-up, DNC and bad-number leads stay out");
+  ok(got.has(L(0)), "a no-answer lead is not rested: another rep can take it right away");
   const allIds = relA.leads.map(l => l.id);
   ok(new Set(allIds).size === allIds.length, "no duplicates in a queue");
 
   const st = await b("/api/queue/status");
-  ok(st.today.calls === 8 && st.today.booked === 1, `B's stats today (${st.today.calls} calls, ${st.today.booked} booked)`);
+  ok(st.today.calls === 10 && st.today.booked === 1, `B's stats today (${st.today.calls} calls, ${st.today.booked} booked)`);
 
   const C = await build(a, { zone: "Central", size: 50 });
   ok(C.found === 30 && C.asked === 50, `short list reported: found ${C.found} of ${C.asked}`);

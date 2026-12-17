@@ -505,7 +505,7 @@ async function start() {
   $("teamBtn").classList.toggle("hidden", ME.role !== "admin");
   if (ME.manualActionsUrl) $("ghlLink").href = ME.manualActionsUrl;
   const r = ME.rules;
-  $("buildHint").textContent = `Your leads stay in your queue for ${r.holdHours} hours. Any you haven't called by then go back to the team right away. No answer or voicemail: back to the team in ${r.noAnswerDays} days.`;
+  $("buildHint").textContent = `Your leads stay in your queue for ${r.holdHours} hours. Any you haven't called by then go back to the team right away. No answer or voicemail: it comes back to the end of your list a couple of minutes later, so you can dial it up to ${r.maxDials} times.`;
   drawZones(); drawStatus(ME.status);
 }
 

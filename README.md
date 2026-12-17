@@ -17,8 +17,8 @@ Live at queue.tupletools.com (Cloudflare Worker, deploys from `main`). Setup: [S
 | Setting | Default |
 | --- | --- |
 | HOLD_HOURS | 24 |
-| NO_ANSWER_DAYS | 3 |
-| MAX_TRIES / TRIES_REST_DAYS | 5 / 30 |
+| MAX_DIALS | 3 (no answer/voicemail: no rest; the lead goes back to the end of the rep's Manual Actions, up to this many dials per queue, then back to the pool) |
+| REDIAL_MINUTES | 2 |
 | NOT_INTERESTED_DAYS | 90 |
 | CALLBACK_DAYS | 2 |
 | EMAIL_HOLD_DAYS | 14 |

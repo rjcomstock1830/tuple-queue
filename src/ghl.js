@@ -200,7 +200,7 @@ const niceDate = (t = Date.now()) => new Intl.DateTimeFormat("en-US", { timeZone
 export async function unqueue(env, id, job) {
   if (job.emailDone) return emailFinished(env, id, job);
   let contact = null;
-  if (job.clearOwner) {
+  if (job.clearOwner || job.redial) {
     const c = await ghl(env, `/contacts/${encodeURIComponent(id)}`);
     if (c.status === 404 || c.status === 400) return { ok: true };
     if (!c.ok) return { ok: false };
@@ -210,6 +210,12 @@ export async function unqueue(env, id, job) {
   if (job.removeTag !== false) {
     const [t, w] = await Promise.all([removeTag(env, id, queueTag(env)), leaveWorkflow(env, id)]);
     ok = gone(t) && gone(w);
+  }
+  // No-answer redial: back in the dialer only if it's still this rep's lead and nothing got booked.
+  if (job.redial) {
+    if (contact && contact.assignedTo && job.user && contact.assignedTo !== job.user) return { ok, noRedial: true };
+    if (await hasAppointment(env, id)) return { ok, booked: true };
+    return { ok };
   }
   if (job.clearOwner && contact && job.user && contact.assignedTo === job.user) {
     if (await hasAppointment(env, id)) return { ok, booked: true };

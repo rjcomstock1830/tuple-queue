@@ -33,7 +33,7 @@ export class QueueState extends DurableObject {
   _job(id, tag, notBefore = 0, opts = {}) {
     if (!tag) return;
     const old = this.jobs.get(id);
-    const j = { tag, user: opts.user || null, removeTag: opts.removeTag !== false, clearOwner: !!opts.clearOwner, emailDone: !!opts.emailDone, at: Date.now(), notBefore };
+    const j = { tag, user: opts.user || null, removeTag: opts.removeTag !== false, clearOwner: !!opts.clearOwner, emailDone: !!opts.emailDone, redial: !!opts.redial, at: Date.now(), notBefore };
     if (old && !old.started && old.user === j.user) { j.removeTag = j.removeTag || old.removeTag; j.emailDone = j.emailDone || !!old.emailDone; }
     this.jobs.set(id, j); this.ctx.storage.put("j:" + id, j);
   }
@@ -92,7 +92,7 @@ export class QueueState extends DurableObject {
       let pendingSameTag = job?.tag === rep.tag;
       // Not started yet: cancel it, the tag stays on. Already running: leave it; when it finishes
       // the runner puts the tag back (see jobsDone).
-      if (pendingSameTag && !job.started) this._unjob(id);
+      if (pendingSameTag && !job.started && !job.redial) this._unjob(id);
       // An expired hold the cleanup job hasn't reached yet: the old tag is still on the lead.
       const prev = s.hold;
       if (prev?.kind === "queue" && prev.until <= now) {
@@ -143,8 +143,8 @@ export class QueueState extends DurableObject {
   async outcome(id, outcome, cfg, meta = {}) {
     const now = Date.now();
     const s = this.leads.get(id) || { tries: 0 };
-    // GHL can send the same webhook twice: ignore a repeat of the same outcome within 3 minutes.
-    if (s.last && s.last.outcome === outcome && now - s.last.at < 180000) return { duplicate: true, rep: s.last.rep };
+    // GHL can send the same webhook twice: ignore a repeat of the same outcome within 1 minute (a real redial takes longer).
+    if (s.last && s.last.outcome === outcome && now - s.last.at < 60000) return { duplicate: true, rep: s.last.rep };
     const holder = s.hold?.rep || meta.repEmail || null;
     const holderName = s.hold?.name || meta.repName || null;
     const tag = s.hold?.tag || meta.tag || null;
@@ -152,6 +152,8 @@ export class QueueState extends DurableObject {
     // A lead in its email sequence stays with that rep through any other call result,
     // unless it's booked, Do Not Call or a bad number.
     const emailHold = s.hold?.kind === "email" && s.hold.until > now ? s.hold : null;
+    const liveHold = s.hold && s.hold.until > now ? s.hold : null;
+    let redial = false;
     s.last = { outcome, at: now, rep: holder, name: holderName };
     s.hold = null;
     let repeatEmail = false;
@@ -175,16 +177,24 @@ export class QueueState extends DurableObject {
         s.emailAt = now;
         break;
       default: // no answer, voicemail, talked with no result
+        // No rest (Rog 2026-12-17): the lead stays in the rep's queue and goes back to the end of
+        // their Manual Actions, so they can dial it again today. After maxDials in one hold it
+        // goes back to the pool right away. A Follow Up hold just stays a Follow Up.
         s.tries = (s.tries || 0) + 1;
-        if (s.tries >= cfg.maxTries) { s.restUntil = now + cfg.triesRestDays * DAY; s.tries = 0; }
-        else s.restUntil = now + cfg.noAnswerDays * DAY;
+        delete s.restUntil;
+        if (liveHold?.kind === "queue") {
+          const dials = (liveHold.dials || 0) + 1;
+          if (dials < cfg.maxDials) { s.hold = { ...liveHold, dials }; redial = true; }
+        } else if (liveHold?.kind === "callback") s.hold = liveHold;
     }
     if (emailHold && !s.done) s.hold = emailHold;
     this.leads.set(id, s); this._save(id);
-    const keepOwner = ["booked", "callback", "email"].includes(outcome) || !!(emailHold && !s.done);
+    const keepOwner = ["booked", "callback", "email"].includes(outcome) || !!(emailHold && !s.done) || redial || s.hold?.kind === "callback";
     // Take it out of the rep's dialer 15 minutes later, so the dialer isn't disturbed mid-call.
     // Booked and Follow Up leads keep the rep as owner; the rest go back to unassigned.
-    if (tag) this._job(id, tag, now + cfg.outcomeCleanupMinutes * 60000, { user, clearOwner: !keepOwner });
+    // A redial goes back in the dialer a couple of minutes after the call (once the post-call screen is done).
+    if (tag && redial) this._job(id, tag, now + cfg.redialMinutes * 60000, { user, redial: true });
+    else if (tag) this._job(id, tag, now + cfg.outcomeCleanupMinutes * 60000, { user, clearOwner: !keepOwner });
     // Per-rep daily stats.
     const key = `stat:${today(now)}:${holder || "unknown"}`;
     const st = (await this.ctx.storage.get(key)) || { name: holderName, calls: 0 };
@@ -224,7 +234,7 @@ export class QueueState extends DurableObject {
       if (j.notBefore && j.notBefore > now) continue;
       if (j.started && now - j.started < 120000) continue; // another runner has it
       j.started = now; this.ctx.storage.put("j:" + id, j);
-      out.push({ id, tag: j.tag, user: j.user, removeTag: j.removeTag, clearOwner: j.clearOwner, emailDone: j.emailDone, started: now });
+      out.push({ id, tag: j.tag, user: j.user, removeTag: j.removeTag, clearOwner: j.clearOwner, emailDone: j.emailDone, redial: j.redial, started: now });
     }
     return out;
   }
@@ -232,10 +242,12 @@ export class QueueState extends DurableObject {
   // those need their holder's tag put back on (remove + add, so GHL re-runs the workflow).
   async jobsDone(list, failed = []) {
     const requeue = [];
-    for (const { id, tag, started } of list) {
+    for (const { id, tag, started, redial } of list) {
       if (this.jobs.get(id)?.tag === tag) this._unjob(id);
       const h = this.leads.get(id)?.hold;
-      if (h?.kind === "queue" && h.until > Date.now() && started && h.at >= started) requeue.push({ id, tag: h.tag, user: h.user });
+      const live = h?.kind === "queue" && h.until > Date.now();
+      // Re-claimed while the removal ran, or a no-answer redial for the same rep: back in their dialer.
+      if (live && ((started && h.at >= started) || (redial && h.tag === tag))) requeue.push({ id, tag: h.tag, user: h.user });
     }
     for (const { id, tag } of failed) { const j = this.jobs.get(id); if (j?.tag === tag) { delete j.started; this.ctx.storage.put("j:" + id, j); } }
     return requeue;
@@ -246,7 +258,7 @@ export class QueueState extends DurableObject {
     const now = Date.now();
     return ids.filter(id => this.jobs.has(id) && this.jobs.get(id).tag !== tag).map(id => {
       const j = this.jobs.get(id); j.started = now; this.ctx.storage.put("j:" + id, j);
-      return { id, tag: j.tag, user: j.user, removeTag: j.removeTag, clearOwner: j.clearOwner, emailDone: j.emailDone, started: now };
+      return { id, tag: j.tag, user: j.user, removeTag: j.removeTag, clearOwner: j.clearOwner, emailDone: j.emailDone, redial: j.redial, started: now };
     });
   }
 
