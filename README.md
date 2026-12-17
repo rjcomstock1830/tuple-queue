@@ -16,7 +16,6 @@ Live at queue.tupletools.com (Cloudflare Worker, deploys from `main`). Setup: [S
 ## Rules (wrangler.toml)
 | Setting | Default |
 | --- | --- |
-| HOLD_HOURS | 24 |
 | HOLD_HOURS | 72 (uncalled new leads go back to the pool after 3 days) |
 | PIPELINE_SKIP_STAGES | closed won (pipeline stages reps can't queue) |
 | MAX_DIALS | 3 (no answer/voicemail: no rest; the lead goes back to the end of the rep's Manual Actions, up to this many dials per queue, then back to the pool) |
