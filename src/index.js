@@ -529,8 +529,9 @@ export default {
 
   // Every 2 minutes: expired holds go back to the pool and leave the rep's dialer.
   async scheduled(event, env, ctx) {
-    // Hourly: On Hold leads that never booked go back to the pool after ON_HOLD_DAYS.
-    if (event.cron === "17 * * * *") { if (env.GHL_TOKEN) await sweepOnHold(env).catch(() => {}); return; }
+    // Hourly (the :16 run of the 2-minute cron; the free plan allows only 5 crons per account):
+    // On Hold leads that never booked go back to the pool after ON_HOLD_DAYS.
+    if (new Date(event.scheduledTime || Date.now()).getUTCMinutes() === 16 && env.GHL_TOKEN) await sweepOnHold(env).catch(() => {});
     await queueStore(env).expire();
     if (env.GHL_TOKEN) await runJobs(env, 7);
   },
