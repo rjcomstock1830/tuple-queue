@@ -73,27 +73,44 @@
   .sizeRow { display:flex; align-items:center; gap:16px; }
   .sect { font-family:Outfit; font-size:18px; font-weight:600; margin:0 0 2px; }
   .sect + .hint { margin-bottom:6px; }
-  .newOff .newOnly { opacity:.4; pointer-events:none; }
-  .stages { display:flex; flex-direction:column; gap:8px; margin-top:12px; }
+  .newOff .newOnly { display:none; }
+  .status.first { margin-top:-50px; position:relative; }
+  .build { margin-top:14px; padding:20px; }
+  .bh { font-size:20px; margin:0 0 2px; }
+  .part { margin-top:16px; padding-top:16px; border-top:1px solid var(--line); }
+  .ph { font-weight:600; font-size:15px; }
+  .ph small { font-weight:500; font-size:13px; color:var(--muted); margin-left:4px; }
+  .newOnly { padding:0 2px; }
+  .newOnly > .label:first-child { margin-top:16px; }
+  details.more { margin-top:14px; }
+  details.more summary { cursor:pointer; font-size:13.5px; color:var(--ink2); font-weight:500; list-style:none; }
+  details.more summary::-webkit-details-marker { display:none; }
+  details.more summary::after { content:" \25BE"; color:var(--muted); }
+  details.more[open] summary::after { content:" \25B4"; }
+  details.how { text-align:center; } details.how .hint { text-align:left; margin-top:8px; }
+  .stages { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
   .stg { display:flex; align-items:center; gap:10px; background:var(--paper); border-radius:12px; padding:8px 8px 8px 14px; }
   .stg .nm { flex:1; min-width:0; font-weight:600; font-size:14.5px; }
   .stg .nm small { display:block; font-weight:500; font-size:12px; color:var(--muted); }
+  #newRow .nm { font-size:15px; }
   .stg.on { background:#fff1f0; box-shadow:inset 0 0 0 1.5px var(--red); }
   .step { display:flex; align-items:center; gap:4px; }
   .step button { width:38px; height:38px; border-radius:10px; border:1px solid var(--line2); background:#fff; font-size:20px; line-height:1; color:var(--ink); }
   .step button:disabled { opacity:.35; }
-  .step .n { min-width:40px; text-align:center; font-family:Outfit; font-weight:700; font-size:18px; }
-  .step .all { width:auto; padding:0 12px; font-size:13px; font-weight:600; }
+  .step .n { width:58px; height:38px; text-align:center; font-family:Outfit; font-weight:700; font-size:18px; border:1px solid var(--line2); border-radius:10px; background:#fff; color:var(--ink); -moz-appearance:textfield; }
+  .step .n::-webkit-outer-spin-button, .step .n::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+  .step .n:focus { outline:2px solid var(--red); outline-offset:-1px; }
+  .step .all { width:auto; padding:0 10px; font-size:13px; font-weight:600; }
   .step .all.on { background:var(--red); color:#fff; border-color:var(--red); }
   .tagStage { font-size:11px; background:#f1ecff; color:#5b3cc4; border-radius:6px; padding:2px 6px; margin-left:6px; font-weight:600; }
-  .buildSum { font-size:13.5px; color:var(--ink2); margin-top:14px; text-align:center; }
-  .sizeNum { font-family:Outfit; font-size:34px; font-weight:700; min-width:76px; text-align:center; }
+  .buildSum { font-size:13.5px; color:var(--ink2); margin-top:18px; text-align:center; min-height:1em; }
   input[type=range] { flex:1; accent-color:var(--red); height:32px; }
   .btn { height:50px; padding:0 22px; border-radius:12px; border:0; font-weight:600; display:inline-flex; align-items:center; justify-content:center; gap:8px; white-space:nowrap; text-decoration:none; font-size:15px; }
   .btn-red { background:var(--red); color:#fff; } .btn-red:hover { background:var(--red-dark); }
   .btn-line { background:#fff; color:var(--ink); border:1px solid var(--line2); } .btn-line:hover { border-color:#c9c9d1; }
   .btn-dark { background:var(--char); color:#fff; }
-  .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .btn:disabled, .btn.dim { opacity:.45; }
+  .btn:disabled { cursor:not-allowed; }
   .btn-sm { height:38px; padding:0 14px; font-size:14px; border-radius:10px; }
   .btn-wide { width:100%; margin-top:20px; height:56px; font-size:16px; }
   .hint { font-size:13px; color:var(--muted); line-height:1.45; }
@@ -238,43 +255,48 @@
   </section>
 
   <div class="wrap">
-    <div class="card formcard" id="newCard">
-      <div class="sect">New leads</div>
-      <div class="hint">Fresh businesses from the Batch Lists, best Lead Score first.</div>
-      <span class="label">How many new leads <small>· slide to 0 to skip</small></span>
-      <div class="sizeRow"><div class="sizeNum" id="sizeNum">50</div><input type="range" id="size" min="0" max="200" step="10" value="50" aria-label="How many new leads"></div>
-      <div class="newOnly">
-      <span class="label">Time zone <small>· their local time now</small></span>
-      <div class="seg zones" id="zones"></div>
-
-      <span class="label">Trade</span>
-      <div class="seg trades" id="trade">
-        <button data-v="roofing">Roofing</button><button data-v="plumbing">Plumbing</button><button data-v="hvac">HVAC</button>
-        <button data-v="electrical">Electrical</button><button data-v="all" class="on">All trades</button><button data-v="other">Other</button>
-      </div>
-      <input id="otherTrade" class="input hidden" style="margin:10px 0 0" placeholder="Type a trade, like landscaping or pest control" autocomplete="off" maxlength="40">
-
-      <span class="label">Big brands <small>· franchises like Roto-Rooter</small></span>
-      <div class="seg" id="whales">
-        <button data-v="skip" class="on">Skip them</button><button data-v="include">Include</button><button data-v="only">Chase a whale</button>
-      </div>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top:14px;padding:20px" id="pipeCard">
-      <div class="sect">Pipeline leads</div>
-      <div class="hint">People you've already worked: booked calls, no shows, agreements out. Add as many as you want from any stage, or tap All. Only your own leads and unassigned ones show up.</div>
-      <div class="stages" id="stages"><div class="hint">Loading stages...</div></div>
-      <div class="buildSum" id="buildSum"></div>
-      <button class="btn btn-red btn-wide" id="buildBtn">Build my queue</button>
-      <div class="hint" style="margin-top:10px" id="buildHint"></div>
-    </div>
-
-    <div class="card status hidden" id="statusCard">
+    <div class="card status first hidden" id="statusCard">
       <div class="t"><b id="stTitle"></b><small id="stSub"></small>
         <div class="stats" id="stStats"></div></div>
       <button class="btn btn-line btn-sm hidden" id="releaseBtn">Release my queue</button>
       <a class="btn btn-red btn-wide goq hidden" id="ghlLink" target="_blank" rel="noopener">Go to queue &rarr;</a>
+    </div>
+
+    <div class="card build" id="newCard">
+      <h2 class="bh">Add leads to your queue</h2>
+      <div class="hint">Pick how many you want. Everything already in your queue stays put.</div>
+
+      <div class="part">
+        <div class="stg" id="newRow"><div class="nm">New leads<small>Fresh businesses, best Lead Score first</small></div>
+          <div class="step"><button class="mn" aria-label="10 fewer">&minus;</button>
+          <input class="n" id="size" type="number" inputmode="numeric" min="0" max="200" placeholder="0" aria-label="How many new leads">
+          <button class="pl" aria-label="10 more">+</button></div></div>
+        <div class="newOnly">
+          <span class="label">Time zone <small>· their local time now</small></span>
+          <div class="seg zones" id="zones"></div>
+          <span class="label">Trade</span>
+          <div class="seg trades" id="trade">
+            <button data-v="roofing">Roofing</button><button data-v="plumbing">Plumbing</button><button data-v="hvac">HVAC</button>
+            <button data-v="electrical">Electrical</button><button data-v="all" class="on">All trades</button><button data-v="other">Other</button>
+          </div>
+          <input id="otherTrade" class="input hidden" style="margin:10px 0 0" placeholder="Type a trade, like landscaping or pest control" autocomplete="off" maxlength="40">
+          <details class="more"><summary>Big brands: <span id="whaleNow">skipped</span></summary>
+            <div class="seg" id="whales" style="margin-top:10px">
+              <button data-v="skip" class="on">Skip them</button><button data-v="include">Include</button><button data-v="only">Chase a whale</button>
+            </div>
+            <div class="hint" style="margin-top:6px">Franchises like Roto-Rooter.</div>
+          </details>
+        </div>
+      </div>
+
+      <div class="part" id="pipeCard">
+        <div class="ph">Pipeline leads <small>people you've already worked</small></div>
+        <div class="stages" id="stages"><div class="hint">Loading stages...</div></div>
+      </div>
+
+      <div class="buildSum" id="buildSum"></div>
+      <button class="btn btn-red btn-wide" id="buildBtn">Add leads to my queue</button>
+      <details class="more how"><summary>How the queue works</summary><div class="hint" id="buildHint"></div></details>
     </div>
 
     <div class="card progress hidden" id="progress">
@@ -370,41 +392,63 @@ setInterval(() => ME && drawZones(), 60000);
 function segPick(id, key) {
   $(id).querySelectorAll("button").forEach(b => b.onclick = () => { sel[key] = b.dataset.v; $(id).querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); });
 }
-segPick("trade", "trade"); segPick("whales", "whales");
+segPick("trade", "trade");
 $("trade").addEventListener("click", () => { const o = sel.trade === "other"; $("otherTrade").classList.toggle("hidden", !o); if (o) $("otherTrade").focus(); });
-const savedSize = localStorage.getItem("tq_size"); if (savedSize) $("size").value = savedSize;
-function drawSize() { const v = Number($("size").value); $("sizeNum").textContent = v || "None"; $("newCard").classList.toggle("newOff", !v); drawSum(); }
-$("size").oninput = () => { localStorage.setItem("tq_size", $("size").value); drawSize(); };
+segPick("whales", "whales");
+$("whales").addEventListener("click", () => { $("whaleNow").textContent = { skip: "skipped", include: "included", only: "only big brands" }[sel.whales]; });
+
+// One stepper for every row: − / + jump by `by` (snapping to it), or type any number.
+function wireStep(row, max, by, get, put, redraw) {
+  const clamp = v => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+  const mn = row.querySelector(".mn"), pl = row.querySelector(".pl"), inp = row.querySelector(".n");
+  const paint = () => { const c = get(); inp.value = c || ""; mn.disabled = !c; pl.disabled = c >= max; row.classList.toggle("on", !!c); };
+  mn.onclick = () => { const c = get(); put(clamp(c % by ? c - (c % by) : c - by)); redraw(); };
+  pl.onclick = () => { const c = get(); put(clamp(c + by - (c % by))); redraw(); };
+  inp.onfocus = () => inp.select();
+  inp.oninput = () => { put(clamp(inp.value)); row.classList.toggle("on", !!get()); drawSum(); };
+  inp.onchange = () => redraw();
+  inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); };
+  paint();
+}
+let newCount = Math.min(200, Number(localStorage.getItem("tq_size") ?? 50) || 0);
+function drawSize() {
+  wireStep($("newRow"), 200, 10, () => newCount, v => { newCount = v; localStorage.setItem("tq_size", v); }, drawSize);
+  $("newCard").classList.toggle("newOff", !newCount);
+  drawSum();
+}
 
 // Pipeline stages: how many to take from each (0, a number, or "all").
 let STAGES = [];
 const pick = {};
-function stepOf(c) { return c > 100 ? 10 : 5; }
 function drawStages() {
-  if (!STAGES.length) { $("stages").innerHTML = `<div class="hint">No pipeline stages found.</div>`; return drawSum(); }
-  $("stages").innerHTML = STAGES.map(st => {
-    const v = pick[st.id] || 0, max = st.count ?? 500, n = v === "all" ? max : v;
-    return `<div class="stg ${v ? "on" : ""}" data-id="${esc(st.id)}"><div class="nm">${esc(st.name)}<small>${st.count == null ? "" : st.count === 0 ? "none open" : `${st.count} you can call`}</small></div>
-      <div class="step"><button class="mn" aria-label="Fewer" ${!v ? "disabled" : ""}>&minus;</button><span class="n">${v === "all" ? "All" : n}</span>
-      <button class="pl" aria-label="More" ${st.count === 0 || (v !== "all" && n >= max) || v === "all" ? "disabled" : ""}>+</button>
-      <button class="all ${v === "all" ? "on" : ""}" ${st.count === 0 ? "disabled" : ""}>All</button></div></div>`;
-  }).join("");
+  // Only stages with someone to call show up.
+  const list = STAGES.filter(st => st.count == null || st.count > 0);
+  if (!list.length) { $("stages").innerHTML = `<div class="hint">Nobody in your pipeline to call right now.</div>`; return drawSum(); }
+  $("stages").innerHTML = list.map(st => `<div class="stg" data-id="${esc(st.id)}"><div class="nm">${esc(st.name)}<small>${st.count == null ? "" : `${st.count} ready`}</small></div>
+      <div class="step"><button class="mn" aria-label="5 fewer">&minus;</button>
+      <input class="n" type="number" inputmode="numeric" min="0" max="${st.count ?? 500}" placeholder="0" aria-label="How many from ${esc(st.name)}">
+      <button class="pl" aria-label="5 more">+</button>
+      <button class="all ${pick[st.id] === "all" ? "on" : ""}">All</button></div></div>`).join("");
   $("stages").querySelectorAll(".stg").forEach(row => {
-    const st = STAGES.find(x => x.id === row.dataset.id), max = st.count ?? 500, cur = () => pick[st.id] === "all" ? max : (pick[st.id] || 0);
-    row.querySelector(".mn").onclick = () => { const c = cur(); pick[st.id] = Math.max(0, c - stepOf(max) * (c % stepOf(max) ? 0 : 1) - (c % stepOf(max))); if (pick[st.id] >= max) pick[st.id] = Math.max(0, max - stepOf(max)); drawStages(); };
-    row.querySelector(".pl").onclick = () => { const c = cur(); pick[st.id] = Math.min(max, c + stepOf(max) - (c % stepOf(max))); drawStages(); };
+    const st = STAGES.find(x => x.id === row.dataset.id), max = st.count ?? 500;
+    wireStep(row, max, 5, () => pick[st.id] === "all" ? max : (pick[st.id] || 0),
+      v => { pick[st.id] = v >= max && st.count != null ? "all" : v; }, drawStages);
     row.querySelector(".all").onclick = () => { pick[st.id] = pick[st.id] === "all" ? 0 : "all"; drawStages(); };
   });
   drawSum();
 }
 function plan() {
   const parts = [];
-  const n = Number($("size").value);
-  if (n) parts.push({ kind: "new", size: n, label: `${n} new` });
-  for (const st of STAGES) { const v = pick[st.id]; if (v) parts.push({ kind: "stage", stageId: st.id, size: v, label: `${v === "all" ? `all ${st.count ?? ""}`.trim() : v} ${st.name}` }); }
+  if (newCount) parts.push({ kind: "new", size: newCount, label: `${newCount} new`, n: newCount });
+  for (const st of STAGES) { const v = pick[st.id]; if (v) parts.push({ kind: "stage", stageId: st.id, size: v, label: `${v === "all" ? `all ${st.count ?? ""}`.trim() : v} ${st.name}`, n: v === "all" ? (st.count ?? 0) : v }); }
   return parts;
 }
-function drawSum() { const p = plan(); $("buildSum").textContent = p.length ? `Your queue: ${p.map(x => x.label).join(" + ")}` : "Pick new leads, pipeline leads, or both."; }
+function drawSum() {
+  const p = plan(), total = p.reduce((t, x) => t + (x.n || 0), 0);
+  $("buildSum").textContent = p.length > 1 ? p.map(x => x.label).join(" + ") : "";
+  $("buildBtn").textContent = total ? `Add ${total} lead${total === 1 ? "" : "s"} to my queue` : "Pick some leads above";
+  $("buildBtn").classList.toggle("dim", !total);
+}
 async function loadStages() {
   try { STAGES = (await api("/api/queue/stages")).stages || []; } catch (e) { $("stages").innerHTML = `<div class="hint">${esc(e.message)}</div>`; return; }
   drawStages();
@@ -416,7 +460,7 @@ function drawStatus(s) {
   $("statusCard").classList.remove("hidden");
   $("stTitle").textContent = has ? `${s.held} lead${s.held === 1 ? "" : "s"} in your queue` : "Your queue is empty";
   const pipe = s.pipeline || 0, fresh = s.held - pipe;
-  $("stSub").textContent = !has ? "Build one above. New leads you don't call go back to the team after a while."
+  $("stSub").textContent = !has ? "Add leads below to get started."
     : [fresh ? `${fresh} new, held for you until ${fmtTime(s.until)}, then back to the team` : "", pipe ? `${pipe} pipeline lead${pipe === 1 ? "" : "s"}, yours until you call or release them` : ""].filter(Boolean).join(" · ");
   const t = s.today || {};
   const pills = [["Calls today", t.calls || 0], ["Booked", t.booked || 0], ["Callbacks", s.callbacks || 0], ["Emailing", s.emailing || 0]];
@@ -454,7 +498,7 @@ async function sendAll(todo, label, errors, base, span) {
 }
 $("buildBtn").onclick = () => busy($("buildBtn"), "Building...", async () => {
   const parts = plan();
-  if (!parts.length) return toast("Pick some new leads or a pipeline stage first.");
+  if (!parts.length) return toast("Pick how many new leads or pipeline leads you want first.");
   const nw = parts.find(p => p.kind === "new");
   if (nw && !sel.zone) return toast("Pick a time zone for the new leads.");
   if (nw && sel.trade === "other" && !$("otherTrade").value.trim()) { $("otherTrade").focus(); return toast("Type the trade you want to call."); }
@@ -474,13 +518,14 @@ $("buildBtn").onclick = () => busy($("buildBtn"), "Building...", async () => {
     progress("Done", 1);
     setTimeout(() => $("progress").classList.add("hidden"), 800);
     drawResult(results, errors);
+    for (const k in pick) delete pick[k];
     refreshStatus(); loadStages();
   } catch (err) {
     $("progress").classList.add("hidden");
     if (results.length) drawResult(results, errors);
     toast(err.message, 6000);
   }
-});
+}).then(drawSum);
 
 function gradeClass(g, s) { const L = String(g || "").toUpperCase(); if ("ABCD".includes(L) && L) return "g" + L; if (s == null) return "gN"; return s >= 75 ? "gA" : s >= 55 ? "gB" : s >= 35 ? "gC" : "gD"; }
 function partNote(r) {
@@ -588,7 +633,7 @@ async function start() {
   $("teamBtn").classList.toggle("hidden", ME.role !== "admin");
   if (ME.manualActionsUrl) $("ghlLink").href = ME.manualActionsUrl;
   const r = ME.rules;
-  $("buildHint").textContent = `Building adds to your queue; nothing already in it is erased. New leads you haven't called in ${r.holdHours % 24 ? r.holdHours + " hours" : r.holdHours / 24 === 1 ? "1 day" : r.holdHours / 24 + " days"} go back to the team; pipeline leads stay yours until you call them. No answer or voicemail: it comes back to the end of your list a couple of minutes later, so you can dial it up to ${r.maxDials} times.`;
+  $("buildHint").innerHTML = `Adding leads never removes anyone already in your queue.<br>New leads you don't call within ${r.holdHours % 24 ? r.holdHours + " hours" : r.holdHours / 24 === 1 ? "1 day" : r.holdHours / 24 + " days"} go back to the team. Pipeline leads stay yours.<br>No answer or voicemail puts the lead back at the end of your list a couple of minutes later, up to ${r.maxDials} dials.`;
   drawZones(); drawStatus(ME.status); drawSize(); loadStages();
 }
 
