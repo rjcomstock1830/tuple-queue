@@ -203,11 +203,10 @@
     #app { position:fixed; top:env(safe-area-inset-top, 0px); left:0; right:0; bottom:0; height:auto; min-height:0 !important; overflow-x:hidden; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding-bottom:env(safe-area-inset-bottom); }
     .hero { padding-top:0 !important; }
     .hero .hog { display:none !important; }
-    /* iOS 26 blurs the top edge of the page unless a SOLID, full-width fixed bar covers it. The logo bar is that bar:
-       pinned under the dark status strip, solid dark, so content scrolls under it and iOS never blurs the top. */
-    .hero .topbar { position:fixed; top:env(safe-area-inset-top, 0px); left:0; right:0; z-index:95; max-width:none; margin:0; background:#232326;
-      padding-left:max(22px, calc((100% - 860px) / 2 + 22px)); padding-right:max(22px, calc((100% - 860px) / 2 + 22px)); }
-    .hero { padding-top:var(--tbh, 64px) !important; }
+    /* WebKit picks the iPhone top-edge style by hit-testing just below the top of the screen: if it lands on a small,
+       full-width, solid fixed bar it uses that flat color (no blur). So the dark strip reaches 12px below the status bar,
+       over the dark header's empty top padding, and that point always lands on it. */
+    .notch { height:calc(env(safe-area-inset-top, 0px) + 12px); }
     #app { scrollbar-width:none; }
     #app::-webkit-scrollbar { display:none; width:0; height:0; }
   }
@@ -722,11 +721,6 @@ document.addEventListener("submit", e => e.target.querySelectorAll('input[data-e
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 const resetParam = new URLSearchParams(location.search).get("reset");
 if (resetParam) startReset(resetParam); else start();
-</script>
-<script>
-// Installed iPhone app: the pinned logo bar is fixed, so the header below it starts at the bar's real height.
-(function(){ var tb=document.querySelector(".hero .topbar"); if(!tb||!window.ResizeObserver) return;
-  new ResizeObserver(function(){ if(tb.offsetHeight) document.documentElement.style.setProperty("--tbh", tb.offsetHeight+"px"); }).observe(tb); })();
 </script>
 </body>
 </html>
