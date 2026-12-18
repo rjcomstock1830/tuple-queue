@@ -4,7 +4,7 @@ import { login, logoutCookie, currentRep, sessionFor } from "./auth.js";
 import { getUser, setPassword, addUser, approveUser, removeUser, listUsers, makeToken, useToken, peekToken, checkPassword, passwordProblem, normEmail, validEmail, setQueueTag, queueTagFor, setGhlUser } from "./accounts.js";
 import { sendEmail, linkEmail } from "./email.js";
 import { isLocked, noteFailure, tooManyLinks } from "./usage.js";
-import { loadSetup, fetchPool, enqueue, unqueue, requeue, ghlUsers, stageNames, ZONES, ownerOf, emailDoneTag, stageCount } from "./ghl.js";
+import { loadSetup, fetchPool, enqueue, unqueue, requeue, ghlUsers, stageNames, ZONES, ownerOf, emailDoneTag, stageCount, stageOpps, everBooked, getContact, toPool } from "./ghl.js";
 import { isWhale } from "./brands.js";
 import { queueStore, rules, outcomeOf, OUTCOME_LABELS } from "./queue.js";
 import PAGE from "./page.html";
@@ -82,6 +82,48 @@ async function runJobs(env, limit, tag = null) {
   if (!jobs.length && tag) jobs = await store.pendingJobs(limit);
   const r = await finishJobs(env, store, jobs);
   return { ran: jobs.length, done: r.done, left: await store.jobCount() };
+}
+
+// Rog 2026-12-18: a lead put On Hold that never books an appointment goes back to the pool
+// ON_HOLD_DAYS (70) after it entered the stage. Leads that ever booked stay with their rep.
+// Runs hourly, a few leads per run (Cloudflare caps calls per run), walking the stage with a cursor.
+async function sweepOnHold(env, opts = {}) {
+  const days = rules(env).onHoldDays;
+  if (!days) return { off: true };
+  const setup = await loadSetup(env);
+  if (!setup.pipeline || !setup.holdStages.length) return { noStage: true };
+  const store = queueStore(env), now = Date.now();
+  let cur = (await store.onHoldCursor()) || { stage: 0, page: 1, next: 0 };
+  if (cur.next > now && !opts.force) return { waiting: true };
+  const maxChecks = opts.checks || 6, cutoff = now - days * 86400000;
+  let checks = 0, freed = 0, kept = 0, pages = 0;
+  while (pages < 3 && checks < maxChecks) {
+    const st = setup.holdStages[cur.stage];
+    if (!st) { cur = { stage: 0, page: 1, next: now + 6 * 3600000 }; break; }
+    const { list, more } = await stageOpps(env, setup, st.id, cur.page); pages++;
+    const old = list.filter(o => o.contactId && o.since && o.since < cutoff).map(o => o.contactId);
+    const known = new Set(await store.onHoldKept(old));
+    const todo = old.filter(id => !known.has(id) && !(cur.done || []).includes(id));
+    for (const id of todo) {
+      if (checks >= maxChecks) break;
+      checks++;
+      cur.done = [...(cur.done || []), id];
+      const c = await getContact(env, id);
+      if (c.error || c.gone || !c.contact.assignedTo) continue;
+      // In someone's queue right now: they're working it. The next pass looks again.
+      if (await store.inLiveQueue(id)) continue;
+      const booked = await everBooked(env, id);
+      if (booked === null) continue;
+      if (booked) { await store.onHoldKeep(id); kept++; continue; }
+      const r = await toPool(env, id, c.contact, days);
+      if (r.ok) { await store.onHoldFree(id); freed++; }
+    }
+    if (checks >= maxChecks && todo.some(id => !(cur.done || []).includes(id))) break;
+    cur.done = [];
+    if (more) cur.page++; else { cur.stage++; cur.page = 1; }
+  }
+  await store.onHoldCursor(cur);
+  return { checks, freed, kept, cursor: cur };
 }
 
 async function buildQueue(env, rep, input) {
@@ -403,6 +445,7 @@ export default {
       // ---- Owner only ----
       if ((path.startsWith("/api/account/") || path.startsWith("/api/admin/")) && rep.role !== "admin") return json({ error: "Only the owner can do that." }, 403);
       if (path === "/api/admin/stats") return json(await queueStore(env).teamStats(url.searchParams.get("day")));
+      if (path === "/api/admin/onhold-sweep" && request.method === "POST") { const b = await body(request); return json(await sweepOnHold(env, { force: true, checks: Math.min(20, Number(b.checks) || 6) })); }
       if (path === "/api/admin/check") {
         const s = await loadSetup(env, true);
         const users = await ghlUsers(env, true).then(u => u.length).catch(e => e.message);
@@ -463,6 +506,8 @@ export default {
 
   // Every 2 minutes: expired holds go back to the pool and leave the rep's dialer.
   async scheduled(event, env, ctx) {
+    // Hourly: On Hold leads that never booked go back to the pool after ON_HOLD_DAYS.
+    if (event.cron === "17 * * * *") { if (env.GHL_TOKEN) await sweepOnHold(env).catch(() => {}); return; }
     await queueStore(env).expire();
     if (env.GHL_TOKEN) await runJobs(env, 7);
   },

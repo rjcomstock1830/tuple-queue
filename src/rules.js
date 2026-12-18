@@ -8,6 +8,7 @@ export function rules(env) {
     notInterestedDays: n(env.NOT_INTERESTED_DAYS, 90),
     callbackDays: n(env.CALLBACK_DAYS, 2),
     emailDays: n(env.EMAIL_HOLD_DAYS, 14),
+    onHoldDays: n(env.ON_HOLD_DAYS, 70),   // On Hold + never booked: back to the pool after this (0 = off)
     outcomeCleanupMinutes: n(env.OUTCOME_CLEANUP_MINUTES, 15),
   };
 }

@@ -217,6 +217,19 @@ export class QueueState extends DurableObject {
   }
 
   // Owner reset for one lead (for example a booking that fell through).
+  // On Hold sweep bookkeeping: cursor, leads known to have booked (they stay with the rep), freeing a lead.
+  async onHoldCursor(v) { if (v !== undefined) await this.ctx.storage.put("oh:cursor", v); return (await this.ctx.storage.get("oh:cursor")) || null; }
+  async onHoldKept(ids) {
+    const got = await this.ctx.storage.get(ids.map(id => "ohk:" + id));
+    return ids.filter(id => got.has("ohk:" + id) || this.leads.get(id)?.done === "booked");
+  }
+  async onHoldKeep(id) { await this.ctx.storage.put("ohk:" + id, Date.now()); }
+  async inLiveQueue(id) { const h = this.leads.get(id)?.hold; return !!(h && h.until > Date.now()); }
+  async onHoldFree(id) {
+    const s = this.leads.get(id);
+    if (s) { s.hold = null; s.pipeline = false; this._save(id); }
+    this._unjob(id);
+  }
   async resetLead(id) { this.leads.delete(id); this._save(id); }
 
   // Expired queue holds go back to the pool; their tags join the removal list.

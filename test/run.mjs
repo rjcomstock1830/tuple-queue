@@ -190,6 +190,17 @@ await runWorker(12, async () => {
   ok(s.reps.length >= 1 && s.pool.booked === 2, `owner team stats (booked ${s.pool.booked}: logged + found by appointment)`);
   const ck = await o("/api/admin/check");
   ok(ck.pipeline === "Sales Pipeline" && ck.scoreField && ck.stages.Pacific === "Batch List PT", "setup check finds pipeline, stages, Lead Score");
+  // On Hold for 70+ days and never booked: back to the pool.
+  r = await o("/api/admin/onhold-sweep", { checks: 20 });
+  ok(r.freed === 2 && r.kept === 1, `On Hold sweep frees 2, keeps 1 (freed ${r.freed}, kept ${r.kept})`);
+  ok(!owner("oh0") && !owner("oh4"), "on hold 70+ days, never booked: owner cleared");
+  ok(owner("oh1") === "u-js", "on hold 70+ days but booked once: stays with the rep");
+  ok(owner("oh2") === "u-js", "on hold 30 days: stays with the rep");
+  ok(!contacts.find(c => c.id === "oh4").tags.includes("call queue"), "freed lead leaves the dialer too");
+  ok(log.notes.some(n => n.id === "oh0" && /Back in the pool/.test(n.body)), "freed lead gets a note");
+  contacts.find(c => c.id === "oh1").assignedTo = "u-js";
+  r = await o("/api/admin/onhold-sweep", { checks: 20 });
+  ok(r.freed === 0 && log.notes.filter(n => n.id === "oh1").length === 0, "second pass: nothing new, booked lead never rechecked");
   const page = await fetch(`http://127.0.0.1:${PORT}/`); ok(page.status === 200, "page loads");
   const mf = await fetch(`http://127.0.0.1:${PORT}/manifest.webmanifest`); ok(mf.status === 200, "PWA manifest");
 });

@@ -60,7 +60,10 @@ export async function loadSetup(env, fresh = false) {
   const batchIds = new Set(Object.values(stages).filter(Boolean).map(s => s.id));
   const skip = String(env.PIPELINE_SKIP_STAGES || "closed won").toLowerCase().split(",").map(norm).filter(Boolean);
   const followStages = pipeline ? (pipeline.stages || []).filter(s => !batchIds.has(s.id) && !skip.includes(norm(s.name))).map(s => ({ id: s.id, name: s.name })) : [];
+  const holdNames = String(env.ON_HOLD_STAGES || "on hold").split(",").map(norm).filter(Boolean);
+  const holdStages = pipeline ? (pipeline.stages || []).filter(s => holdNames.includes(norm(s.name))).map(s => ({ id: s.id, name: s.name })) : [];
   SETUP = {
+    holdStages,
     pipeline: pipeline ? { id: pipeline.id, name: pipeline.name } : null,
     stages, followStages,
     fields: {
@@ -274,4 +277,35 @@ export async function stageCount(env, setup, stageId, ownerId) {
     ],
   }) });
   return r.ok ? (r.data.total ?? (r.data.contacts || []).length) : null;
+}
+
+// One page of open opportunities in a stage, with when each last changed stage.
+export async function stageOpps(env, setup, stageId, page) {
+  const q = new URLSearchParams({ location_id: env.GHL_LOCATION_ID, pipeline_id: setup.pipeline.id, pipeline_stage_id: stageId, status: "open", limit: "100", page: String(page) });
+  const r = await ghl(env, `/opportunities/search?${q}`);
+  if (!r.ok) throw new Error(`GHL opportunities: ${r.data?.message || r.status}`);
+  const list = (r.data.opportunities || []).map(o => ({ contactId: o.contactId || o.contact?.id, since: Date.parse(o.lastStageChangeAt || o.updatedAt || o.createdAt || 0) || 0 }));
+  return { list, more: list.length >= 100 };
+}
+
+// Has this contact ever had an appointment (any status, past or future)?
+export async function everBooked(env, id) {
+  const r = await ghl(env, `/contacts/${encodeURIComponent(id)}/appointments`);
+  if (!r.ok) return null;
+  return (r.data.events || r.data.appointments || []).length > 0;
+}
+
+export async function getContact(env, id) {
+  const c = await ghl(env, `/contacts/${encodeURIComponent(id)}`);
+  if (c.status === 404 || c.status === 400) return { gone: true };
+  return c.ok ? { contact: c.data.contact || {} } : { error: true };
+}
+
+// On hold too long with no appointment ever: back to the pool. Owner cleared, out of any dialer, note left.
+export async function toPool(env, id, contact, days) {
+  const tagged = (contact.tags || []).map(t => String(t).toLowerCase()).includes(queueTag(env));
+  const calls = [setOwner(env, id, null), addNote(env, id, `Back in the pool ${niceDate()}: on hold ${days}+ days and never booked an appointment, so any rep can call it now.`)];
+  if (tagged) calls.push(removeTag(env, id, queueTag(env)), leaveWorkflow(env, id));
+  const out = await Promise.all(calls);
+  return { ok: out.every(gone) };
 }

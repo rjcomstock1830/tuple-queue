@@ -20,6 +20,8 @@ Live at queue.tupletools.com (Cloudflare Worker, deploys from `main`). Setup: [S
 | PIPELINE_SKIP_STAGES | closed won (pipeline stages reps can't queue) |
 | MAX_DIALS | 3 (no answer/voicemail: no rest; the lead goes back to the end of the rep's Manual Actions, up to this many dials per queue, then back to the pool) |
 | REDIAL_MINUTES | 2 |
+| ON_HOLD_DAYS | 70 (0 = off) |
+| ON_HOLD_STAGES | on hold |
 | NOT_INTERESTED_DAYS | 90 |
 | CALLBACK_DAYS | 2 |
 | EMAIL_HOLD_DAYS | 14 |
@@ -32,3 +34,6 @@ Big-brand names live in `src/brands.js`.
 
 ## Pipeline leads (2026-12-17)
 Besides new Batch List leads, reps can add people already in the pipeline (Appointment Booked, No Show, Agreement Sent, any stage after the Batch Lists except Closed Won) to their queue. Pick a count or All per stage, and mix and match with new leads in one build. Only the rep's own and unassigned leads are offered. Every build adds to the queue; nothing in it is erased. Pipeline leads never expire back to the pool and never lose their owner (release or 3 no-answers just takes them out of the dialer).
+
+## On Hold leads go back to the pool (2026-12-18)
+Hourly (cron `17 * * * *`), the Worker walks the open opportunities in the On Hold stage(s). A lead that entered the stage more than ON_HOLD_DAYS ago, still has an owner, isn't in anyone's live queue and has **never** had an appointment (any status) gets its owner cleared, leaves the dialer, and gets a note. Any rep can then pull it from Pipeline leads > On Hold. Leads that ever booked stay with their rep and are remembered so they aren't rechecked. A few leads per run (Cloudflare's per-run call cap); full passes every 6 hours. Owner can force a pass: `POST /api/admin/onhold-sweep`.

@@ -18,6 +18,13 @@ for (let i = 0; i < 6; i++) contacts.push({ id: `ns${i}`, companyName: `No Show 
   assignedTo: i < 2 ? "u-js" : i === 3 ? "u-josh" : undefined, stage: "st-ns" });
 for (let i = 0; i < 12; i++) contacts.push({ id: `as${i}`, companyName: `Agreement Co ${i}`, phone: `+1888000${i}`, tags: ["booked", "client"], customFields: [{ id: "cf-score", value: 70 }], assignedTo: i < 3 ? "u-js" : undefined, stage: "st-as" });
 
+// On Hold leads (sinceDays = days since they entered the stage).
+const OH = [["u-js", 80, false], ["u-js", 80, true], ["u-js", 30, false], [undefined, 80, false], ["u-josh", 75, false]];
+OH.forEach(([who, d, booked], i) => {
+  contacts.push({ id: `oh${i}`, companyName: `Hold Co ${i}`, phone: `+1999000${i}`, tags: i === 4 ? ["call queue"] : [], customFields: [{ id: "cf-score", value: 60 }], assignedTo: who, stage: "st-oh", sinceDays: d });
+  if (booked) appts[`oh${i}`] = [{ startTime: new Date(Date.now() - 40 * 86400000).toISOString(), appointmentStatus: "cancelled" }];
+});
+
 function send(res, code, data) { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); }
 export function start(port) {
   return new Promise(r => {
@@ -28,7 +35,7 @@ export function start(port) {
         if (u.pathname === "/emails") { log.emails.push(body); return send(res, 200, { id: "e1" }); }
         if (u.pathname === "/opportunities/pipelines") return send(res, 200, { pipelines: [{ id: "p1", name: "Sales Pipeline", stages: [
           { id: "st-et", name: "Batch List ET" }, { id: "st-ct", name: "Batch List CT" }, { id: "st-mt", name: "Batch List MT" }, { id: "st-pt", name: "Batch List PT" },
-          { id: "st-ns", name: "No Show" }, { id: "st-as", name: "Agreement Sent" }, { id: "st-cw", name: "Closed Won" }] }] });
+          { id: "st-ns", name: "No Show" }, { id: "st-oh", name: "On Hold" }, { id: "st-as", name: "Agreement Sent" }, { id: "st-cw", name: "Closed Won" }] }] });
         if (/\/locations\/.+\/customFields/.test(u.pathname)) return send(res, 200, { customFields: [{ id: "cf-score", name: "Lead Score" }, { id: "cf-rev", name: "Review Count" }] });
         if (u.pathname === "/users/") return send(res, 200, { users: USERS });
         if (u.pathname === "/contacts/search") {
@@ -41,6 +48,11 @@ export function start(port) {
           const start = body.searchAfter ? Number(body.searchAfter[0]) + 1 : 0;
           const page = list.slice(start, start + body.pageLimit).map((c, k) => ({ ...c, searchAfter: [start + k] }));
           return send(res, 200, { contacts: page, total: list.length });
+        }
+        if (u.pathname === "/opportunities/search") {
+          const st = u.searchParams.get("pipeline_stage_id"), page = Number(u.searchParams.get("page") || 1), lim = Number(u.searchParams.get("limit") || 20);
+          const list = contacts.filter(c => c.stage === st).slice((page - 1) * lim, page * lim);
+          return send(res, 200, { opportunities: list.map(c => ({ id: "op-" + c.id, contactId: c.id, lastStageChangeAt: new Date(Date.now() - (c.sinceDays || 1) * 86400000).toISOString() })) });
         }
         let m;
         if ((m = u.pathname.match(/^\/contacts\/([^/]+)\/notes$/)) && req.method === "POST") { log.notes.push({ id: m[1], body: body.body }); return send(res, 201, { note: { id: "n1" } }); }

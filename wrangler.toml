@@ -33,6 +33,8 @@ HOLD_HOURS = "72"            # a queued lead is held for one rep this long; unca
 PIPELINE_SKIP_STAGES = "closed won"
 MAX_DIALS = "3"              # no answer or voicemail: no rest; redial up to this many times per queue, then back to the pool
 REDIAL_MINUTES = "2"         # no answer or voicemail: back at the end of the rep's Manual Actions after this many minutes
+ON_HOLD_DAYS = "70"          # On Hold stage + never booked an appointment: back to the pool after this many days (0 = off)
+ON_HOLD_STAGES = "on hold"   # comma-separated stage names the On Hold rule watches
 NOT_INTERESTED_DAYS = "90"
 EMAIL_HOLD_DAYS = "14"       # "Email Collected": the lead stays with that rep while the GHL email sequence runs, then gets tagged "email sequence done" and goes back to the pool
 CALLBACK_DAYS = "2"          # a Follow Up stays with the rep this long, then anyone can call it (real follow-up = a booked appointment)
@@ -50,7 +52,7 @@ CALLBACK_DAYS = "2"          # a Follow Up stays with the rep this long, then an
 
 # Every 2 minutes: expired holds go back to the pool and leave the rep's dialer.
 [triggers]
-crons = ["*/2 * * * *"]
+crons = ["*/2 * * * *", "17 * * * *"]
 
 [[durable_objects.bindings]]
 name = "USAGE"
