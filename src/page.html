@@ -191,6 +191,11 @@
     .seg button { font-size:13px; padding:9px 3px; }
   }
 
+  /* Same as Lead Builder: html AND body are dark, so whatever iOS samples for the status bar area is dark, never a gray blur.
+     #app keeps the light page color. */
+  html { background:#232326 !important; }
+  body { background-color:#232326 !important; }
+  #app { background:var(--paper); }
   /* Installed iPhone app (same root fix as Lead Builder + Onboard): the app is a fixed scroll area that starts BELOW the
      status bar, so nothing ever scrolls under the clock and iOS has no edge to blur. The dark .notch strip fills the status bar. */
   @media screen and (display-mode: standalone) {
