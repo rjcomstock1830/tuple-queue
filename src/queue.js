@@ -39,6 +39,16 @@ export class QueueState extends DurableObject {
     if (old && !old.started && old.user === j.user) { j.removeTag = j.removeTag || old.removeTag; j.emailDone = j.emailDone || !!old.emailDone; }
     this.jobs.set(id, j); this.ctx.storage.put("j:" + id, j);
   }
+  // For the stage picker: which of these are already in this rep's queue, and which another rep holds (or DNC/bad).
+  async pipelineView(email, ids) {
+    const now = Date.now(), queued = [], blocked = [];
+    for (const id of ids) {
+      const h = this.leads.get(id)?.hold;
+      if (h && h.until > now && h.rep === email && h.kind === "queue") queued.push(id);
+      else if (this._blocked(id, email, now, true)) blocked.push(id);
+    }
+    return { queued, blocked };
+  }
   async pipelineIds(ids) { return ids.filter(id => this.leads.get(id)?.pipeline); }
   async markBooked(id) {
     const s = this.leads.get(id) || { tries: 0 };

@@ -91,6 +91,15 @@
   .stages { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
   .stg { display:flex; align-items:center; gap:10px; background:var(--paper); border-radius:12px; padding:8px 8px 8px 14px; }
   .stg .nm { flex:1; min-width:0; font-weight:600; font-size:14.5px; }
+  .pickBtn { border:0; background:none; padding:4px 0; text-align:left; color:var(--ink); font-family:inherit; cursor:pointer; }
+  .pickBtn .see { display:block; color:var(--red); font-weight:600; font-size:12.5px; margin-top:2px; }
+  .picker { position:relative; display:flex; flex-direction:column; max-height:86vh; }
+  .picker .x { position:absolute; top:10px; right:12px; border:0; background:none; font-size:26px; line-height:1; color:var(--muted); }
+  .pkList { overflow:auto; flex:1; min-height:120px; border-top:1px solid var(--line); }
+  .pk { display:flex; align-items:center; gap:12px; padding:11px 2px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .pk input { width:22px; height:22px; accent-color:var(--red); flex:none; }
+  .pk.off { opacity:.5; cursor:default; }
+  .pk .lead .nm, .pk .lead .sub { display:block; }
   .stg .nm small { display:block; font-weight:500; font-size:12px; color:var(--muted); }
   #newRow .nm { font-size:15px; }
   .stg.on { background:#fff1f0; box-shadow:inset 0 0 0 1.5px var(--red); }
@@ -417,27 +426,70 @@ function drawSize() {
 // Pipeline stages: how many to take from each (0, a number, or "all").
 let STAGES = [];
 const pick = {};
+const picked = v => v && typeof v === "object" ? v.ids.length : 0;
 function drawStages() {
   // Only stages with someone to call show up.
   const list = STAGES.filter(st => st.count == null || st.count > 0);
   if (!list.length) { $("stages").innerHTML = `<div class="hint">Nobody in your pipeline to call right now.</div>`; return drawSum(); }
-  $("stages").innerHTML = list.map(st => `<div class="stg" data-id="${esc(st.id)}"><div class="nm">${esc(st.name)}<small>${st.count == null ? "" : `${st.count} ready`}</small></div>
+  $("stages").innerHTML = list.map(st => {
+    const v = pick[st.id], hand = picked(v);
+    return `<div class="stg" data-id="${esc(st.id)}"><button class="nm pickBtn" aria-label="See the people in ${esc(st.name)}">${esc(st.name)}<small>${st.count == null ? "" : `${st.count} ready`}<span class="see">${hand ? `${hand} picked, change` : "Pick people"} &rsaquo;</span></small></button>
       <div class="step"><button class="mn" aria-label="5 fewer">&minus;</button>
       <input class="n" type="number" inputmode="numeric" min="0" max="${st.count ?? 500}" placeholder="0" aria-label="How many from ${esc(st.name)}">
       <button class="pl" aria-label="5 more">+</button>
-      <button class="all ${pick[st.id] === "all" ? "on" : ""}">All</button></div></div>`).join("");
+      <button class="all ${v === "all" ? "on" : ""}">All</button></div></div>`;
+  }).join("");
   $("stages").querySelectorAll(".stg").forEach(row => {
     const st = STAGES.find(x => x.id === row.dataset.id), max = st.count ?? 500;
-    wireStep(row, max, 5, () => pick[st.id] === "all" ? max : (pick[st.id] || 0),
+    wireStep(row, max, 5, () => { const v = pick[st.id]; return v === "all" ? max : picked(v) || v || 0; },
       v => { pick[st.id] = v >= max && st.count != null ? "all" : v; }, drawStages);
     row.querySelector(".all").onclick = () => { pick[st.id] = pick[st.id] === "all" ? 0 : "all"; drawStages(); };
+    row.querySelector(".pickBtn").onclick = () => openPicker(st);
   });
   drawSum();
+}
+
+// Tap a stage: see everyone in it and pick specific people.
+async function openPicker(st) {
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal picker"><button class="x" aria-label="Close">&times;</button><h3>${esc(st.name)}</h3>
+    <p class="hint" style="margin:0 0 10px">Tap the people you want to call. Yours are listed first, then best Lead Score.</p>
+    <input class="input" id="pkFind" placeholder="Search by business, name or city" autocomplete="off" style="margin:0 0 8px">
+    <div class="pkList" id="pkList"><div class="hint" style="padding:16px 0">Loading people...</div></div>
+    <div class="acts"><button class="btn btn-line btn-sm" data-close>Cancel</button><button class="btn btn-red btn-sm" id="pkAdd" disabled>Pick people</button></div></div>`;
+  document.body.appendChild(bg);
+  const close = () => bg.remove();
+  bg.addEventListener("click", e => { if (e.target === bg || e.target.dataset.close !== undefined || e.target.classList.contains("x")) close(); });
+  const chosen = new Set(picked(pick[st.id]) ? pick[st.id].ids : []);
+  let leads = [];
+  try { leads = (await api(`/api/queue/stage-leads?stageId=${encodeURIComponent(st.id)}`)).leads || []; }
+  catch (e) { bg.querySelector("#pkList").innerHTML = `<div class="hint">${esc(e.message)}</div>`; return; }
+  const btn = bg.querySelector("#pkAdd");
+  const paint = () => { btn.disabled = !chosen.size && !picked(pick[st.id]); btn.textContent = chosen.size ? `Add ${chosen.size} picked` : "Pick people"; };
+  const draw = () => {
+    const f = bg.querySelector("#pkFind").value.trim().toLowerCase();
+    const show = leads.filter(l => !f || [l.name, l.person, l.city, l.state].join(" ").toLowerCase().includes(f));
+    bg.querySelector("#pkList").innerHTML = show.length ? show.map(l => `<label class="pk ${l.queued ? "off" : ""}">
+      <input type="checkbox" value="${esc(l.id)}" ${chosen.has(l.id) ? "checked" : ""} ${l.queued ? "disabled" : ""}>
+      <span class="lead"><span class="nm">${esc(l.name)}${l.mine ? '<span class="tagStage">Yours</span>' : ""}</span>
+      <span class="sub">${esc([l.person, [l.city, l.state].filter(Boolean).join(", ")].filter(Boolean).join(" · "))}${l.queued ? " · already in your queue" : ""}</span></span>
+      <span class="score ${gradeClass(l.grade, l.score)}">${esc(l.grade || (l.score ?? "–"))}</span></label>`).join("")
+      : `<div class="hint" style="padding:16px 0">${leads.length ? "Nobody matches that search." : "Nobody in this stage you can call right now."}</div>`;
+    bg.querySelectorAll(".pk input").forEach(c => c.onchange = () => { c.checked ? chosen.add(c.value) : chosen.delete(c.value); paint(); });
+  };
+  bg.querySelector("#pkFind").oninput = draw;
+  draw(); paint();
+  btn.onclick = () => { pick[st.id] = chosen.size ? { ids: [...chosen] } : 0; close(); drawStages(); };
 }
 function plan() {
   const parts = [];
   if (newCount) parts.push({ kind: "new", size: newCount, label: `${newCount} new`, n: newCount });
-  for (const st of STAGES) { const v = pick[st.id]; if (v) parts.push({ kind: "stage", stageId: st.id, size: v, label: `${v === "all" ? `all ${st.count ?? ""}`.trim() : v} ${st.name}`, n: v === "all" ? (st.count ?? 0) : v }); }
+  for (const st of STAGES) {
+    const v = pick[st.id];
+    if (!v) continue;
+    if (picked(v)) parts.push({ kind: "stage", stageId: st.id, ids: v.ids, label: `${v.ids.length} picked from ${st.name}`, n: v.ids.length });
+    else parts.push({ kind: "stage", stageId: st.id, size: v, label: `${v === "all" ? `all ${st.count ?? ""}`.trim() : v} ${st.name}`, n: v === "all" ? (st.count ?? 0) : v });
+  }
   return parts;
 }
 function drawSum() {
@@ -507,7 +559,7 @@ $("buildBtn").onclick = () => busy($("buildBtn"), "Building...", async () => {
       progress(p.kind === "new" ? `Finding the best ${p.size} new leads in ${sel.zone}...` : `Finding ${p.label}...`, base + span * 0.05);
       const r = p.kind === "new"
         ? await api("/api/queue/build", { zone: sel.zone, size: p.size, trade: sel.trade, otherTrade: $("otherTrade").value, whales: sel.whales })
-        : await api("/api/queue/build", { stageId: p.stageId, size: p.size });
+        : await api("/api/queue/build", p.ids ? { stageId: p.stageId, ids: p.ids } : { stageId: p.stageId, size: p.size });
       if (r.released) { progress("Clearing your old leads out of the dialer...", base + span * 0.1); await runCleanup("Clearing your old leads out of the dialer..."); }
       await sendAll(r.leads.filter(l => l.isNew).map(l => l.id), `Sending ${p.kind === "new" ? "new leads" : r.stage} to your dialer`, errors, base + span * 0.15, span * 0.85);
       results.push(r);

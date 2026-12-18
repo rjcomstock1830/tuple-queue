@@ -37,3 +37,6 @@ Besides new Batch List leads, reps can add people already in the pipeline (Appoi
 
 ## On Hold leads go back to the pool (2026-12-18)
 Hourly (cron `17 * * * *`), the Worker walks the open opportunities in the On Hold stage(s). A lead that entered the stage more than ON_HOLD_DAYS ago, still has an owner, isn't in anyone's live queue and has **never** had an appointment (any status) gets its owner cleared, leaves the dialer, and gets a note. Any rep can then pull it from Pipeline leads > On Hold. Leads that ever booked stay with their rep and are remembered so they aren't rechecked. A few leads per run (Cloudflare's per-run call cap); full passes every 6 hours. Owner can force a pass: `POST /api/admin/onhold-sweep`.
+
+## Pick specific pipeline people (2026-12-18)
+Each stage row has "Pick people": a sheet lists everyone in the stage the rep can call (theirs first, then score; other reps' queued leads hidden; ones already in their queue greyed). `GET /api/queue/stage-leads?stageId=`; build with `{stageId, ids:[...]}`. Number and All still work.

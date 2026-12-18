@@ -168,6 +168,17 @@ await runWorker(12, async () => {
   ok(owner("ns2") === "u-js" && !contacts.find(c => c.id === "ns2").tags.includes("call queue"), "pipeline lead after 3 no-answers: out of the dialer but still B's");
   await b("/api/queue/release", {}); await drain(b);
   ok(["ns0", "ns1", "ns5"].every(x => owner(x) === "u-js" && !contacts.find(c => c.id === x).tags.includes("call queue")), "release: pipeline leads leave the dialer and stay B's");
+  // Drill into a stage and pick specific people (Rog 2026-12-18).
+  let SL = await b(`/api/queue/stage-leads?stageId=${ag.id}`);
+  ok(SL.leads.length === 12 && SL.leads.slice(0, 3).every(l => l.mine) && !SL.leads.some(l => l.queued), "stage list: everyone callable, rep's own first");
+  const H = await build(b, { stageId: ag.id, ids: ["as7", "as9", "as9"] });
+  ok(H.found === 2 && H.leads.map(l => l.id).sort().join() === "as7,as9" && H.handPicked, "hand-picked people: exactly those go in the queue");
+  ok(owner("as7") === "u-js" && contacts.find(c => c.id === "as9").tags.includes("call queue"), "hand-picked leads land in the rep's dialer");
+  SL = await b(`/api/queue/stage-leads?stageId=${ag.id}`);
+  ok(SL.leads.filter(l => l.queued).map(l => l.id).sort().join() === "as7,as9", "stage list marks who's already in your queue");
+  r = await b("/api/queue/build", { stageId: ag.id, ids: ["et5"] });
+  ok(r.found === 0, "picking someone from another stage adds nobody");
+  await b("/api/queue/release", {}); await drain(b);
   r = await b("/api/queue/build", { stageId: "nope", size: 5 });
   ok(r.status === 500 && /stage/.test(r.error), "unknown stage refused");
 

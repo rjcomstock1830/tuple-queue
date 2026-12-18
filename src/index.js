@@ -187,16 +187,11 @@ async function buildQueue(env, rep, input) {
 // the app calls once per stage the rep picked. Adds to the queue (never swaps other leads out),
 // takes the rep's own leads plus unowned ones, and never changes or clears an owner.
 const PIPELINE_MAX = 500;
-async function buildPipeline(env, rep, input) {
+// Everyone in a pipeline stage this rep may call (theirs or unowned, has a phone, not DNC), own first then score.
+async function stageCandidates(env, rep, stageId) {
   const setup = await loadSetup(env);
-  const stage = (setup.followStages || []).find(s => s.id === String(input.stageId || ""));
+  const stage = (setup.followStages || []).find(s => s.id === String(stageId || ""));
   if (!stage) throw new Error("That pipeline stage wasn't found. Refresh and pick it again.");
-  const all = input.size === "all";
-  const size = all ? PIPELINE_MAX : Math.round(Number(input.size));
-  if (!(size >= 1 && size <= PIPELINE_MAX)) throw new Error(`Pick 1 to ${PIPELINE_MAX} leads, or All.`);
-  const store = queueStore(env);
-  await store.expire();
-  await runJobs(env, 2);
   const pool = await fetchPool(env, setup, null, Number(env.MAX_SEARCH_PAGES || 15), rep.user, stage);
   const dnc = ["do not call", "dnc"];
   const skipped = { noPhone: 0, excluded: 0 };
@@ -206,13 +201,39 @@ async function buildPipeline(env, rep, input) {
     if (lead.tags.some(t => dnc.includes(t))) { skipped.excluded++; continue; }
     candidates.push(lead);
   }
-  // The rep's own leads first, then best Lead Score.
   candidates.sort((a, b) => (b.owner === rep.user) - (a.owner === rep.user) || (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name));
+  return { stage, pool, candidates, skipped };
+}
+
+// The people in one stage, for picking by hand. Leads in another rep's queue are left out.
+async function stageLeads(env, rep, stageId) {
+  const { stage, candidates } = await stageCandidates(env, rep, stageId);
+  const store = queueStore(env);
+  const view = await store.pipelineView(rep.email, candidates.map(c => c.id));
+  const leads = candidates.filter(c => !view.blocked.includes(c.id)).slice(0, PIPELINE_MAX).map(c => ({
+    id: c.id, name: c.name, person: c.person, city: c.city, state: c.state, score: c.score, grade: c.grade,
+    reviews: c.reviews, rating: c.rating, mine: c.owner === rep.user, queued: view.queued.includes(c.id),
+  }));
+  return { stage: stage.name, leads };
+}
+
+async function buildPipeline(env, rep, input) {
+  // Picked by hand (ids), a number, or "all".
+  const picked = Array.isArray(input.ids) ? [...new Set(input.ids.map(String))].slice(0, PIPELINE_MAX) : null;
+  if (picked && !picked.length) throw new Error("Pick at least one person.");
+  const all = !picked && input.size === "all";
+  const size = picked ? picked.length : all ? PIPELINE_MAX : Math.round(Number(input.size));
+  if (!(size >= 1 && size <= PIPELINE_MAX)) throw new Error(`Pick 1 to ${PIPELINE_MAX} leads, or All.`);
+  const store = queueStore(env);
+  await store.expire();
+  await runJobs(env, 2);
+  let { stage, pool, candidates, skipped } = await stageCandidates(env, rep, input.stageId);
+  if (picked) { const want = new Set(picked); candidates = candidates.filter(c => want.has(c.id)); }
   const r = await store.claim({ email: rep.email, name: rep.name, tag: rep.tag, user: rep.user, zone: stage.name }, candidates.map(c => c.id), size, rules(env), [], true);
   const byId = new Map(candidates.map(c => [c.id, c]));
   const fresh = new Set(r.fresh);
   return {
-    pipeline: true, zone: stage.name, stage: stage.name, size: all ? "all" : size, trade: "all",
+    pipeline: true, zone: stage.name, stage: stage.name, size: all ? "all" : size, handPicked: !!picked, trade: "all",
     found: r.picked.length, asked: all ? r.picked.length : size,
     poolTotal: pool.leads.length, poolTruncated: pool.truncated,
     blocked: r.counts, skipped, released: 0, tag: rep.tag,
@@ -419,6 +440,7 @@ export default {
         const input = await body(request);
         return json(input.stageId ? await buildPipeline(env, rep, input) : await buildQueue(env, rep, input));
       }
+      if (path === "/api/queue/stage-leads" && request.method === "GET") { rep.user = await ghlUser(); return json(await stageLeads(env, rep, url.searchParams.get("stageId"))); }
       if (path === "/api/queue/stages" && request.method === "GET") { rep.user = await ghlUser(); return json(await pipelineStages(env, rep)); }
       if (path === "/api/queue/push" && request.method === "POST") {
         const { ids } = await body(request);

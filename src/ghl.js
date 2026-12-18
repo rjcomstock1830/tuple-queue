@@ -126,6 +126,7 @@ function slim(c, f) {
   return {
     id: c.id,
     name: c.companyName || c.businessName || c.contactName || [c.firstName, c.lastName].filter(Boolean).join(" ") || "Unnamed",
+    person: [c.firstName, c.lastName].filter(Boolean).join(" "),
     city: c.city || "", state: c.state || "",
     phone: c.phone || "",
     website: c.website || "",
