@@ -266,6 +266,14 @@ await runWorker(0.0005, async () => {
   r = await mac("/api/hook/outcome?key=hookkey", { contact_id: em, customData: { disposition: "Email Collected" } });
   ok(r.alreadyEmailed === true, "collecting the email again doesn't start a second sequence (treated as Follow Up)");
   await mac("/api/queue/release", {});
+  r = await mac("/api/queue/build", { zone: "Eastern", size: 7 });
+  ok(r.found === 7, `any number of new leads works, like 7 (got ${r.found})`);
+  r = await mac("/api/queue/build", { zone: "Eastern", size: 401 });
+  ok(/1 to 400/.test(r.error || ""), "new leads cap at 400");
+  r = await mac("/api/queue/build", { zone: "Eastern", size: 400 });
+  ok(!r.error && r.found >= 300, `400 new leads in one build (got ${r.found})`);
+  await mac("/api/queue/release", {});
+  for (let i = 0; i < 120; i++) { const x = await mac("/api/queue/cleanup", {}); if (!x.ran) break; }
   // Two reps build at the same moment
   const c1 = client(), c2 = client();
   await c1("/api/signup", { code: "hog", name: "Josh Richmond", email: "josh@test.com", password: "password1234" });

@@ -269,7 +269,7 @@
       <div class="part">
         <div class="stg" id="newRow"><div class="nm">New leads<small>Fresh businesses, best Lead Score first</small></div>
           <div class="step"><button class="mn" aria-label="10 fewer">&minus;</button>
-          <input class="n" id="size" type="number" inputmode="numeric" min="0" max="200" placeholder="0" aria-label="How many new leads">
+          <input class="n" id="size" type="number" inputmode="numeric" min="0" max="400" placeholder="0" aria-label="How many new leads">
           <button class="pl" aria-label="10 more">+</button></div></div>
         <div class="newOnly">
           <span class="label">Time zone <small>· their local time now</small></span>
@@ -280,12 +280,10 @@
             <button data-v="electrical">Electrical</button><button data-v="all" class="on">All trades</button><button data-v="other">Other</button>
           </div>
           <input id="otherTrade" class="input hidden" style="margin:10px 0 0" placeholder="Type a trade, like landscaping or pest control" autocomplete="off" maxlength="40">
-          <details class="more"><summary>Big brands: <span id="whaleNow">skipped</span></summary>
-            <div class="seg" id="whales" style="margin-top:10px">
-              <button data-v="skip" class="on">Skip them</button><button data-v="include">Include</button><button data-v="only">Chase a whale</button>
-            </div>
-            <div class="hint" style="margin-top:6px">Franchises like Roto-Rooter.</div>
-          </details>
+          <span class="label">Big brands <small>· franchises like Roto-Rooter</small></span>
+          <div class="seg" id="whales">
+            <button data-v="skip" class="on">Skip them</button><button data-v="include">Include</button><button data-v="only">Chase a whale</button>
+          </div>
         </div>
       </div>
 
@@ -395,7 +393,6 @@ function segPick(id, key) {
 segPick("trade", "trade");
 $("trade").addEventListener("click", () => { const o = sel.trade === "other"; $("otherTrade").classList.toggle("hidden", !o); if (o) $("otherTrade").focus(); });
 segPick("whales", "whales");
-$("whales").addEventListener("click", () => { $("whaleNow").textContent = { skip: "skipped", include: "included", only: "only big brands" }[sel.whales]; });
 
 // One stepper for every row: − / + jump by `by` (snapping to it), or type any number.
 function wireStep(row, max, by, get, put, redraw) {
@@ -410,9 +407,9 @@ function wireStep(row, max, by, get, put, redraw) {
   inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); };
   paint();
 }
-let newCount = Math.min(200, Number(localStorage.getItem("tq_size") ?? 50) || 0);
+let newCount = Math.min(400, Number(localStorage.getItem("tq_size") ?? 50) || 0);
 function drawSize() {
-  wireStep($("newRow"), 200, 10, () => newCount, v => { newCount = v; localStorage.setItem("tq_size", v); }, drawSize);
+  wireStep($("newRow"), 400, 10, () => newCount, v => { newCount = v; localStorage.setItem("tq_size", v); }, drawSize);
   $("newCard").classList.toggle("newOff", !newCount);
   drawSum();
 }

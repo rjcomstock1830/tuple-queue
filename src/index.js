@@ -126,11 +126,12 @@ async function sweepOnHold(env, opts = {}) {
   return { checks, freed, kept, cursor: cur };
 }
 
+const NEW_MAX = 400;
 async function buildQueue(env, rep, input) {
   const zone = ZONES.includes(input.zone) ? input.zone : null;
   if (!zone) throw new Error("Pick a time zone.");
-  const size = Math.round(Number(input.size) / 10) * 10;
-  if (!(size >= 10 && size <= 200)) throw new Error("Pick a batch size from 10 to 200.");
+  const size = Math.round(Number(input.size));
+  if (!(size >= 1 && size <= NEW_MAX)) throw new Error(`Pick 1 to ${NEW_MAX} new leads.`);
   const trade = ["roofing", "plumbing", "hvac", "electrical", "other"].includes(input.trade) ? input.trade : "all";
   const other = trade === "other" ? otherMatcher(input.otherTrade) : null;
   if (trade === "other" && !other) throw new Error("Type the trade you want to call, like landscaping or pest control.");
