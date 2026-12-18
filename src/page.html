@@ -37,12 +37,6 @@
   .notch { position:fixed; top:0; left:0; right:0; height:env(safe-area-inset-top); background:var(--char); z-index:100; }
   html { background:var(--char); }
   #app { background:var(--paper); min-height:100vh; min-height:100dvh; }
-  /* Installed iPhone app: the page scrolls inside #app instead of the window, so iOS never blurs the top,
-     and the light page color runs to the bottom edge with room for the home bar. */
-  @media screen and (display-mode: standalone) {
-    html, body { height:100%; overflow:hidden; }
-    #app { height:100%; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding-bottom:env(safe-area-inset-bottom); }
-  }
 
   .hero { position:relative; background:var(--char); color:#fff; overflow:hidden; padding-bottom:74px; padding-top:env(safe-area-inset-top); }
   .hero .hog { position:absolute; right:-60px; top:calc(env(safe-area-inset-top, 0px) - 30px); width:400px; opacity:.06; pointer-events:none; }
@@ -195,6 +189,15 @@
     .formcard { padding:16px; }
     #who { display:none; }
     .seg button { font-size:13px; padding:9px 3px; }
+  }
+
+  /* Installed iPhone app (same root fix as Lead Builder + Onboard): the app is a fixed scroll area that starts BELOW the
+     status bar, so nothing ever scrolls under the clock and iOS has no edge to blur. The dark .notch strip fills the status bar. */
+  @media screen and (display-mode: standalone) {
+    html, body { height:100%; overflow:hidden; }
+    #app { position:fixed; top:env(safe-area-inset-top, 0px); left:0; right:0; bottom:0; height:auto; min-height:0 !important; overflow-x:hidden; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding-bottom:env(safe-area-inset-bottom); }
+    .hero { padding-top:0 !important; }
+    .hero .hog { display:none !important; }
   }
 </style>
 </head>
