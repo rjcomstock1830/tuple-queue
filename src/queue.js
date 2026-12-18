@@ -199,7 +199,7 @@ export class QueueState extends DurableObject {
         s.hold = { kind: "email", rep: holder, name: holderName, tag, user, at: now, until: now + cfg.emailDays * DAY };
         s.emailAt = now;
         break;
-      default: // no answer, voicemail, talked with no result
+      default: // no answer, voicemail, gatekeeper, talked with no result
         // No rest (Rog 2026-12-17): the lead stays in the rep's queue and goes back to the end of
         // their Manual Actions, so they can dial it again today. After maxDials in one hold it
         // goes back to the pool right away. A Follow Up hold just stays a Follow Up.
@@ -216,7 +216,7 @@ export class QueueState extends DurableObject {
     // Take it out of the rep's dialer 15 minutes later, so the dialer isn't disturbed mid-call.
     // Booked and Follow Up leads keep the rep as owner; the rest go back to unassigned.
     // A redial goes back in the dialer a couple of minutes after the call (once the post-call screen is done).
-    if (tag && redial) this._job(id, tag, now + cfg.redialMinutes * 60000, { user, redial: true });
+    if (tag && redial) this._job(id, tag, now + (outcome === "gatekeeper" ? cfg.gatekeeperMinutes : cfg.redialMinutes) * 60000, { user, redial: true });
     else if (tag) this._job(id, tag, now + cfg.outcomeCleanupMinutes * 60000, { user, clearOwner: !keepOwner });
     // Per-rep daily stats.
     const key = `stat:${today(now)}:${holder || "unknown"}`;

@@ -4,6 +4,8 @@ export function outcomeOf(raw) {
   if (!s) return null;
   // "Email Collected": the rep got an email; the lead stays theirs while the GHL email sequence runs.
   if (/\bemail\b/.test(s)) return "email";
+  // Gatekeeper (Rog 2026-12-18): someone else picked up. Counts as a connection; the rep tries the owner again later.
+  if (/gate ?keeper|receptionist|front desk|secretary|not the owner|owner not in|owner unavailable/.test(s)) return "gatekeeper";
   if (/book|appointment|appt|meeting set|set meeting/.test(s)) return "booked";
   if (/do not call|dont call|don t call|dnc|remove me|stop calling|opt ?out/.test(s)) return "dnc";
   if (/wrong number|bad number|incorrect number|disconnected|not in service|invalid/.test(s)) return "bad";
@@ -17,5 +19,5 @@ export function outcomeOf(raw) {
 
 export const OUTCOME_LABELS = {
   booked: "Booked", dnc: "Do not call", bad: "Bad number", not_interested: "Not interested",
-  callback: "Callback", voicemail: "Voicemail", no_answer: "No answer", connected: "Talked, no result", email: "Email collected",
+  callback: "Callback", voicemail: "Voicemail", no_answer: "No answer", connected: "Talked, no result", email: "Email collected", gatekeeper: "Gatekeeper",
 };

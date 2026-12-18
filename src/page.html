@@ -323,7 +323,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 let ME = null;
 const sel = { zone: localStorage.getItem("tq_zone") || "", trade: "all", whales: "skip" };
 const ZONE_TZ = { Eastern: "America/New_York", Central: "America/Chicago", Mountain: "America/Denver", Pacific: "America/Los_Angeles" };
-const LABELS = { booked: "Booked", dnc: "Do not call", bad: "Bad number", not_interested: "Not interested", callback: "Callback", voicemail: "Voicemail", no_answer: "No answer", connected: "Talked", email: "Email collected" };
+const LABELS = { booked: "Booked", dnc: "Do not call", bad: "Bad number", not_interested: "Not interested", callback: "Callback", voicemail: "Voicemail", no_answer: "No answer", connected: "Talked", email: "Email collected", gatekeeper: "Gatekeeper" };
 
 function toast(msg, ms = 3400) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), ms); }
 
@@ -624,7 +624,7 @@ $("teamBtn").onclick = async () => {
   const bg = modal(`<h3>Team today</h3><div id="tm" class="hint">Loading...</div><h4>Setup check</h4><div id="ck" class="hint">Checking GHL...</div>`);
   try {
     const s = await api("/api/admin/stats");
-    const cols = ["calls", "booked", "email", "callback", "not_interested", "voicemail", "no_answer"];
+    const cols = ["calls", "booked", "email", "callback", "gatekeeper", "not_interested", "voicemail", "no_answer"];
     bg.querySelector("#tm").innerHTML = (s.reps.length ? `<table class="t"><tr><th>Rep</th>${cols.map(c => `<th>${c === "calls" ? "Calls" : LABELS[c]}</th>`).join("")}</tr>
       ${s.reps.map(r => `<tr><td>${esc(r.name || r.email)}</td>${cols.map(c => `<td>${r[c] || 0}</td>`).join("")}</tr>`).join("")}</table>` : "<p>No calls logged yet today.</p>")
       + `<div class="stats" style="margin-top:12px">${[["In queues", s.pool.held], ["Resting", s.pool.resting], ["Callbacks", s.pool.callbacks], ["Emailing", s.pool.emailing || 0], ["Booked", s.pool.booked], ["Removed", s.pool.removed]].map(([l, v]) => `<span class="pill">${l} <b>${v}</b></span>`).join("")}</div>`;
@@ -682,7 +682,7 @@ async function start() {
   $("teamBtn").classList.toggle("hidden", ME.role !== "admin");
   if (ME.manualActionsUrl) $("ghlLink").href = ME.manualActionsUrl;
   const r = ME.rules;
-  $("buildHint").innerHTML = `Adding leads never removes anyone already in your queue.<br>New leads you don't call within ${r.holdHours % 24 ? r.holdHours + " hours" : r.holdHours / 24 === 1 ? "1 day" : r.holdHours / 24 + " days"} go back to the team. Pipeline leads stay yours.<br>No answer or voicemail puts the lead back at the end of your list a couple of minutes later, up to ${r.maxDials} dials.`;
+  $("buildHint").innerHTML = `Adding leads never removes anyone already in your queue.<br>New leads you don't call within ${r.holdHours % 24 ? r.holdHours + " hours" : r.holdHours / 24 === 1 ? "1 day" : r.holdHours / 24 + " days"} go back to the team. Pipeline leads stay yours.<br>No answer or voicemail puts the lead back at the end of your list a couple of minutes later. Gatekeeper brings it back in ${Math.round(r.gatekeeperMinutes / 60) || 1} hour${Math.round(r.gatekeeperMinutes / 60) > 1 ? "s" : ""} so you can try the owner again. Up to ${r.maxDials} dials.`;
   drawZones(); drawStatus(ME.status); drawSize(); loadStages();
 }
 
