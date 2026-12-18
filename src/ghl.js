@@ -284,7 +284,7 @@ export async function stageOpps(env, setup, stageId, page) {
   const q = new URLSearchParams({ location_id: env.GHL_LOCATION_ID, pipeline_id: setup.pipeline.id, pipeline_stage_id: stageId, status: "open", limit: "100", page: String(page) });
   const r = await ghl(env, `/opportunities/search?${q}`);
   if (!r.ok) throw new Error(`GHL opportunities: ${r.data?.message || r.status}`);
-  const list = (r.data.opportunities || []).map(o => ({ contactId: o.contactId || o.contact?.id, since: Date.parse(o.lastStageChangeAt || o.updatedAt || o.createdAt || 0) || 0 }));
+  const list = (r.data.opportunities || []).map(o => ({ contactId: o.contactId || o.contact?.id, since: Date.parse(o.lastStageChangeAt || o.updatedAt || 0) || 0 }));
   return { list, more: list.length >= 100 };
 }
 
