@@ -18,7 +18,7 @@ async function runWorker(holdHours, fn, extra = []) {
   writeFileSync(".dev.vars", [
     `SESSION_SECRET=test-secret-123456`, `OWNER_EMAIL=owner@test.com`, `OWNER_NAME=Rog`, `TEAM_CODE=hog`, `RESEND_API_KEY=re_test`,
     `RESEND_URL_OVERRIDE=http://127.0.0.1:${FAKE}/emails`, `GHL_TOKEN=t`, `GHL_LOCATION_ID=loc1`, `GHL_BASE_OVERRIDE=http://127.0.0.1:${FAKE}`,
-    `HOOK_KEY=hookkey`, `QUEUE_WORKFLOW_ID=wf1`, `HOLD_HOURS=${holdHours}`, `OUTCOME_CLEANUP_MINUTES=0`, `REDIAL_MINUTES=0`, ...extra].join("\n"));
+    `HOOK_KEY=hookkey`, `QUEUE_WORKFLOW_ID=wf1`, `HOLD_HOURS=${holdHours}`, `OUTCOME_CLEANUP_MINUTES=0`, `REDIAL_MINUTES=0`, `HUB_SSO_SECRET=hub-secret`, ...extra].join("\n"));
   const w = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--test-scheduled", "--local"], { stdio: ["ignore", "pipe", "pipe"], detached: true });
   let out = ""; w.stdout.on("data", d => out += d); w.stderr.on("data", d => out += d);
   for (let i = 0; i < 60 && !/Ready on/.test(out); i++) await sleep(500);
@@ -56,6 +56,19 @@ await runWorker(12, async () => {
   r = await b("/api/signup", { code: "nope", name: "Josh Smith", email: "js@test.com", password: "password1234" });
   ok(r.status === 400, "wrong team code refused");
   await b("/api/signup", { code: "hog", name: "Josh Smith", email: "js@test.com", password: "password1234" });
+  // One sign-in from the Tuple Hub: a new rep gets an account with a queue tag; a bad ticket is refused.
+  {
+    const { makeHubTicket } = await import("../src/hubsso.js");
+    const t = await makeHubTicket("hub-secret", { email: "nia@test.com", name: "Nia Roof", host: "127.0.0.1" });
+    const res = await fetch(`http://127.0.0.1:${PORT}/sso?t=${encodeURIComponent(t)}&to=/`, { redirect: "manual" });
+    const ck = (res.headers.get("set-cookie") || "").split(";")[0];
+    const me = await (await fetch(`http://127.0.0.1:${PORT}/api/me`, { headers: { Cookie: ck } })).json();
+    ok(res.status === 302 && res.headers.get("location") === "/" && me.email === "nia@test.com" && /frame-ancestors .*hub\.tupletools\.com/.test(res.headers.get("content-security-policy") || ""), "hub sign-in: ticket signs a new rep in, page may show in the hub");
+    const bad = await fetch(`http://127.0.0.1:${PORT}/sso?t=nope`, { redirect: "manual" });
+    ok(bad.status === 403, "hub sign-in: a bad ticket is refused");
+    const page = await fetch(`http://127.0.0.1:${PORT}/`);
+    ok(!page.headers.get("x-frame-options") && /hub\.tupletools\.com/.test(page.headers.get("content-security-policy") || ""), "hub sign-in: the app page may be framed by the hub only");
+  }
   const meA = await a("/api/me"), meB = await b("/api/me");
   const raw = await fetch(`http://127.0.0.1:${PORT}/api/me`, { headers: { Cookie: (await (async () => { const r = await fetch(`http://127.0.0.1:${PORT}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "josh@test.com", password: "password1234" }) }); return r.headers.get("set-cookie").split(";")[0]; })()) } });
   ok(/Max-Age=2592000/.test(raw.headers.get("set-cookie") || ""), "opening the app renews the 30-day session");

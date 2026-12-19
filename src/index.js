@@ -1,7 +1,7 @@
 // Tuple Queue: a standalone Cloudflare Worker (queue.tupletools.com).
 // Reps build a call queue from GHL's time-zone Batch List stages, ranked by Lead Score.
 import { login, logoutCookie, currentRep, sessionFor } from "./auth.js";
-import { getUser, setPassword, addUser, approveUser, removeUser, listUsers, makeToken, useToken, peekToken, checkPassword, passwordProblem, normEmail, validEmail, setQueueTag, queueTagFor, setGhlUser } from "./accounts.js";
+import { hubUser, getUser, setPassword, addUser, approveUser, removeUser, listUsers, makeToken, useToken, peekToken, checkPassword, passwordProblem, normEmail, validEmail, setQueueTag, queueTagFor, setGhlUser } from "./accounts.js";
 import { sendEmail, linkEmail } from "./email.js";
 import { isLocked, noteFailure, tooManyLinks } from "./usage.js";
 import { loadSetup, fetchPool, enqueue, unqueue, requeue, ghlUsers, stageNames, ZONES, ownerOf, emailDoneTag, stageCount, stageOpps, everBooked, getContact, toPool } from "./ghl.js";
@@ -9,6 +9,7 @@ import { isWhale } from "./brands.js";
 import { queueStore, rules, outcomeOf, OUTCOME_LABELS } from "./queue.js";
 import PAGE from "./page.html";
 import { ASSETS } from "./assets.js";
+import { readHubTicket, safeTo, FRAME_HEADERS } from "./hubsso.js";
 
 export { UsageCounter } from "./usage.js";
 export { Accounts } from "./accounts.js";
@@ -312,7 +313,7 @@ export default {
 
     if (request.method === "GET" && (path === "/" || path === "/index.html")) {
       return new Response(PAGE, { headers: {
-        "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+        "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...(env.HUB_SSO_SECRET ? FRAME_HEADERS : { "X-Frame-Options": "DENY" }), "Referrer-Policy": "no-referrer",
         "X-Robots-Tag": "noindex, nofollow",
       } });
     }
@@ -325,6 +326,13 @@ export default {
 
     if (path === "/api/hook/outcome" && request.method === "POST") return hook(env, request, url);
 
+    // One sign-in from the Tuple Hub: a signed 2-minute ticket becomes a normal session.
+    if (path === "/sso" && request.method === "GET") {
+      const who = await readHubTicket(env, url.searchParams.get("t"), url.hostname);
+      if (!who) return new Response("This link has expired. Go back to the Tuple Hub and open it again.", { status: 403, headers: { "Content-Type": "text/plain; charset=utf-8", ...FRAME_HEADERS } });
+      const user = await hubUser(env, who.email, who.name);
+      return new Response(null, { status: 302, headers: { Location: safeTo(url.searchParams.get("to")), "Set-Cookie": await sessionFor(env, user, true), "Cache-Control": "no-store", ...FRAME_HEADERS } });
+    }
     if (path === "/api/login" && request.method === "POST") {
       if (await isLocked(env, ip)) return json({ error: "Too many tries. Wait 15 minutes and try again." }, 429);
       const { email, password, remember } = await body(request);
