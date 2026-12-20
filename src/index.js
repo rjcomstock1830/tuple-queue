@@ -9,7 +9,7 @@ import { isWhale } from "./brands.js";
 import { queueStore, rules, outcomeOf, OUTCOME_LABELS } from "./queue.js";
 import PAGE from "./page.html";
 import { ASSETS } from "./assets.js";
-import { readHubTicket, safeTo, FRAME_HEADERS } from "./hubsso.js";
+import { readHubTicket, safeTo, FRAME_HEADERS, hubSsoOn } from "./hubsso.js";
 
 export { UsageCounter } from "./usage.js";
 export { Accounts } from "./accounts.js";
@@ -313,7 +313,7 @@ export default {
 
     if (request.method === "GET" && (path === "/" || path === "/index.html")) {
       return new Response(PAGE, { headers: {
-        "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...(env.HUB_SSO_SECRET ? FRAME_HEADERS : { "X-Frame-Options": "DENY" }), "Referrer-Policy": "no-referrer",
+        "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...(hubSsoOn(env) ? FRAME_HEADERS : { "X-Frame-Options": "DENY" }), "Referrer-Policy": "no-referrer",
         "X-Robots-Tag": "noindex, nofollow",
       } });
     }

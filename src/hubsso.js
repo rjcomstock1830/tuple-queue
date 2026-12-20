@@ -1,6 +1,7 @@
-// One sign-in from the Tuple Hub (hub.tupletools.com). The hub signs a 2-minute ticket with the shared
-// HUB_SSO_SECRET; this tool checks it and signs the person in, so reps use the tool inside the hub without
-// a second password. Without HUB_SSO_SECRET set, /sso is off and nothing here changes.
+// One sign-in from the Tuple Hub (hub.tupletools.com). The hub signs a 2-minute ticket; this tool checks it
+// and signs the person in, so reps use the tool inside the hub without a second password. The check runs
+// over the private TOOL_HUB link (Cloudflare service binding to the hub's Admin entrypoint), so no shared
+// key has to be copied anywhere. A HUB_SSO_SECRET, if set, is checked here instead. With neither, /sso is off.
 const enc = new TextEncoder();
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/[+/=]/g, c => ({ "+": "-", "/": "_", "=": "" }[c]));
 const unb64u = s => { s = String(s).replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return atob(s); };
@@ -14,8 +15,15 @@ async function sign(secret, data) {
   return b64u(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
 }
 // Ticket = base64url(JSON {e: email, n: name, a: this tool's host, x: expiry ms}) + "." + HMAC.
+export const hubSsoOn = env => !!(env.HUB_SSO_SECRET || env.TOOL_HUB);
 export async function readHubTicket(env, ticket, host, now = Date.now()) {
-  if (!env.HUB_SSO_SECRET || !ticket) return null;
+  if (!ticket || String(ticket).length > 2000) return null;
+  if (!env.HUB_SSO_SECRET && env.TOOL_HUB) {
+    let r; try { r = await env.TOOL_HUB.checkTicket(String(ticket), host); } catch { return null; }
+    const email = String(r?.email || "").trim().toLowerCase();
+    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? { email, name: String(r.name || "").trim().slice(0, 60) } : null;
+  }
+  if (!env.HUB_SSO_SECRET) return null;
   const [p, sig] = String(ticket).split(".");
   if (!p || !sig || sig.length > 100) return null;
   const want = await sign(env.HUB_SSO_SECRET, p);
