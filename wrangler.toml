@@ -70,3 +70,10 @@ class_name = "QueueState"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UsageCounter", "Accounts", "QueueState"]
+
+# Private link to the Tuple Hub: checks one-time sign-in tickets so reps can use this tool inside the hub.
+# Reachable only inside this Cloudflare account, never from the internet.
+[[services]]
+binding = "TOOL_HUB"
+service = "tuple-hub"
+entrypoint = "Admin"

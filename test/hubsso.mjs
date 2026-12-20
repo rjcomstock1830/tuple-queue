@@ -16,4 +16,10 @@ const bad = await makeHubTicket(env.HUB_SSO_SECRET, { email: "not-an-email", hos
 assert.equal(await readHubTicket(env, bad, host), null, "the ticket must carry an email");
 assert.equal(safeTo("/#accountability"), "/#accountability");
 assert.equal(safeTo("//evil.com"), "/"); assert.equal(safeTo("https://evil.com"), "/"); assert.equal(safeTo(""), "/");
+// Private link to the hub: the hub checks the ticket.
+const viaHub = { TOOL_HUB: { checkTicket: async (tk, h) => readHubTicket(env, tk, h) } };
+assert.deepEqual(await readHubTicket(viaHub, t, host), { email: "josh@test.com", name: "Josh Richmond" }, "checked over the private hub link");
+assert.equal(await readHubTicket(viaHub, t, "other.tupletools.com"), null, "hub link: another tool's ticket refused");
+assert.equal(await readHubTicket({ TOOL_HUB: { checkTicket: async () => { throw new Error("down"); } } }, t, host), null, "hub down: refused, no crash");
+assert.equal(await readHubTicket({ TOOL_HUB: { checkTicket: async () => ({ email: "nope" }) } }, t, host), null, "hub answer must carry an email");
 console.log("hub sign-in tests passed");
