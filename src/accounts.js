@@ -74,6 +74,19 @@ export async function setPassword(env, email, password) {
   return u;
 }
 
+// Signed in through the Tuple Hub: the hub already checked who they are, so make sure they can use this tool.
+// New people get a member account (with their queue tag). "hub" stands in for a password hash (it never matches a password).
+export async function hubUser(env, email, name) {
+  email = normEmail(email);
+  const s = store(env);
+  let u = await getUser(env, email);
+  if (!u) u = await addUser(env, email, name, { approved: true });
+  if (u.hash && u.approved !== false) return u;
+  if (!u.hash) u.hash = "hub";
+  u.approved = true;
+  return s.putUser(u);
+}
+
 export async function addUser(env, email, name, { approved = true } = {}) {
   email = normEmail(email);
   const s = store(env);
