@@ -722,5 +722,29 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 const resetParam = new URLSearchParams(location.search).get("reset");
 if (resetParam) startReset(resetParam); else start();
 </script>
+<script>
+/* Tuple Hub: when this page shows inside the hub (hub.tupletools.com), links that would open a new window ask the hub
+   to open them instead, so reps on the installed iPhone app never get thrown out to Safari. Does nothing elsewhere. */
+(function () {
+  var HUB = "https://hub.tupletools.com";
+  var inHub = false;
+  try { inHub = window.top !== window && ((location.ancestorOrigins && location.ancestorOrigins[0] === HUB) || document.referrer.indexOf(HUB + "/") === 0 || window.name === "tuple-hub"); } catch (e) {}
+  if (!inHub) return;
+  function send(url, title) { window.parent.postMessage({ type: "tuple-hub-open", url: String(url), title: String(title || "").slice(0, 60) }, HUB); }
+  document.addEventListener("click", function (e) {
+    var a = e.target && e.target.closest && e.target.closest("a[href]");
+    if (!a || e.defaultPrevented) return;
+    var u; try { u = new URL(a.getAttribute("href"), location.href); } catch (x) { return; }
+    var outside = u.origin !== location.origin, newWin = (a.getAttribute("target") || "").toLowerCase() === "_blank" || a.getAttribute("target") === "_top";
+    if (u.protocol === "https:" && (outside || newWin)) { e.preventDefault(); send(u.href, a.textContent.trim().replace(/\s+/g, " ")); }
+    else if (/^(mailto|tel|sms):$/.test(u.protocol)) { e.preventDefault(); send(u.href); }
+  }, true);
+  var open = window.open;
+  window.open = function (url) {
+    try { var u = new URL(url, location.href); if (/^(https|mailto|tel|sms):$/.test(u.protocol)) { send(u.href); return null; } } catch (x) {}
+    return open.apply(window, arguments);
+  };
+})();
+</script>
 </body>
 </html>
