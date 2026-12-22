@@ -237,6 +237,16 @@ await runWorker(12, async () => {
   ok(au.dropped >= 1, `owner audit drops queued leads another rep now owns (${au.dropped})`);
   await drain(b);
   ok(owner(sent) === "u-mac" && !victim.tags.includes("call queue"), "dropped lead leaves B's dialer; the other rep stays owner");
+  // Owner removes leads for good (supply houses): a held one leaves the rep's dialer and owner is cleared.
+  const heldId = pickedIds[2], freeId = "et598";
+  const statsBefore = (await b("/api/queue/status")).today.calls;
+  const rm = await o("/api/admin/remove-leads", { ids: [heldId, freeId] });
+  ok(rm.removed === 2 && rm.held >= 1, `owner remove-leads takes leads out (${rm.held} held by a rep)`);
+  await drain(b);
+  ok(!owner(heldId) && !contacts.find(c => c.id === heldId).tags.includes("call queue"), "removed lead leaves the rep's dialer, owner cleared");
+  ok((await b("/api/queue/status")).today.calls === statsBefore, "removing leads doesn't count as calls");
+  ok((await a("/api/admin/remove-leads", { ids: [freeId] })).status === 403, "reps can't remove leads");
+  { const q = await a("/api/queue/build", { zone: "Eastern", size: 400 }); ok(!q.leads.some(l => l.id === heldId || l.id === freeId), "removed leads are never offered again"); await a("/api/queue/release", {}); await drain(a); }
   await b("/api/queue/release", {}); await drain(b);
   ok(owner("et599") === "u-mac" && owner(late.id) === "u-mac" && owner(sent) === "u-mac", "release never clears another rep's ownership");
 
