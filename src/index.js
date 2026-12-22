@@ -502,6 +502,16 @@ export default {
         return json({ pipeline: s.pipeline?.name || null, stages: Object.fromEntries(ZONES.map(z => [z, s.stages[z]?.name || null])), scoreField: !!s.fields.score,
           reviewField: !!s.fields.reviews, workflowId: !!env.QUEUE_WORKFLOW_ID, hookKey: !!env.HOOK_KEY, ghlUsers: users, queueTag: String(env.QUEUE_TAG || "call queue") });
       }
+      if (path === "/api/admin/remove-leads" && request.method === "POST") {
+        // Owner: take leads out of the queue for good, like a Not a Fit call (Rog 2026-12-22, supply houses).
+        const b = await body(request);
+        const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter(Boolean).slice(0, 100);
+        if (!ids.length) return json({ error: "Add contact ids." }, 400);
+        const done = ["not_fit", "bad"].includes(b.outcome) ? b.outcome : "not_fit";
+        const store = queueStore(env), results = [];
+        for (const id of ids) results.push({ id, ...(await store.adminRemove(id, done)) });
+        return json({ ok: true, removed: results.length, held: results.filter(r => r.held).length, results });
+      }
       if (path === "/api/admin/reset-lead" && request.method === "POST") {
         const { id } = await body(request);
         if (!id) return json({ error: "Add a contact id." }, 400);

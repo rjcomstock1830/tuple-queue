@@ -263,6 +263,16 @@ export class QueueState extends DurableObject {
     this._unjob(id);
   }
   async resetLead(id) { this.leads.delete(id); this._save(id); }
+  // Owner removes a lead for good (e.g. a supply house) without a call: no rep stats change.
+  // A rep holding it loses it from their dialer and as owner right away.
+  async adminRemove(id, done = "not_fit") {
+    const s = this.leads.get(id) || {};
+    const h = s.hold && s.hold.until > Date.now() ? s.hold : null;
+    s.done = done; s.hold = null; s.pipeline = false;
+    this.leads.set(id, s); this._save(id);
+    if (h?.tag) this._job(id, h.tag, 0, { user: h.user, clearOwner: true });
+    return { held: !!h, rep: h?.name || h?.rep || null };
+  }
 
   // Expired queue holds go back to the pool; their tags join the removal list.
   async expire() {
