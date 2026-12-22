@@ -218,6 +218,25 @@ await runWorker(12, async () => {
   ok(s.reps.length >= 1 && s.pool.booked === 2, `owner team stats (booked ${s.pool.booked}: logged + found by appointment)`);
   const ck = await o("/api/admin/check");
   ok(ck.pipeline === "Sales Pipeline" && ck.scoreField && ck.stages.Pacific === "Batch List PT", "setup check finds pipeline, stages, Lead Score");
+  // Rog 2026-12-22: nothing assigned to another rep ever lands in a rep's queue.
+  const leak = contacts.find(c => c.id === "et599"); leak.assignedTo = "u-mac"; leak.leak = true; // search wrongly returns it
+  const PQ = await b("/api/queue/build", { zone: "Eastern", size: 400 });
+  ok(!PQ.leads.some(l => l.id === "et599"), "a lead another rep owns is never offered, even if GHL search returns it");
+  const pickedIds = PQ.leads.filter(l => l.isNew).map(l => l.id);
+  const late = contacts.find(c => c.id === pickedIds[0]); late.assignedTo = "u-mac"; // reassigned after the search, before the send
+  const pr = await b("/api/queue/push", { ids: pickedIds.slice(0, 5) });
+  ok(pr.results[0].taken && owner(late.id) === "u-mac" && !late.tags.includes("call queue"), "reassigned between search and send: skipped, other rep keeps it, not tagged");
+  ok(pr.results.slice(1).every(x => x.ok), "the rest of the batch still goes in");
+  const sent = pickedIds[1], victim = contacts.find(c => c.id === sent);
+  victim.assignedTo = "u-mac"; // booked with another rep while sitting in B's queue
+  const au = { dropped: 0 };
+  for (let i = 0; i < 20 && !au.dropped; i++) au.dropped += (await o("/api/admin/owner-audit", { n: 40 })).dropped || 0;
+  ok(au.dropped >= 1, `owner audit drops queued leads another rep now owns (${au.dropped})`);
+  await drain(b);
+  ok(owner(sent) === "u-mac" && !victim.tags.includes("call queue"), "dropped lead leaves B's dialer; the other rep stays owner");
+  await b("/api/queue/release", {}); await drain(b);
+  ok(owner("et599") === "u-mac" && owner(late.id) === "u-mac" && owner(sent) === "u-mac", "release never clears another rep's ownership");
+
   // On Hold for 70+ days and never booked: back to the pool.
   r = await o("/api/admin/onhold-sweep", { checks: 20 });
   ok(r.freed === 2 && r.kept === 1, `On Hold sweep frees 2, keeps 1 (freed ${r.freed}, kept ${r.kept})`);

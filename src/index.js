@@ -4,7 +4,7 @@ import { login, logoutCookie, currentRep, sessionFor } from "./auth.js";
 import { hubUser, getUser, setPassword, addUser, approveUser, removeUser, listUsers, makeToken, useToken, peekToken, checkPassword, passwordProblem, normEmail, validEmail, setQueueTag, queueTagFor, setGhlUser } from "./accounts.js";
 import { sendEmail, linkEmail } from "./email.js";
 import { isLocked, noteFailure, tooManyLinks } from "./usage.js";
-import { loadSetup, fetchPool, enqueue, unqueue, requeue, ghlUsers, stageNames, ZONES, ownerOf, emailDoneTag, stageCount, stageOpps, everBooked, getContact, toPool } from "./ghl.js";
+import { loadSetup, fetchPool, enqueue, unqueue, requeue, ghlUsers, stageNames, ZONES, ownerOf, emailDoneTag, stageCount, stageOpps, everBooked, getContact, toPool, ownerNow } from "./ghl.js";
 import { isWhale } from "./brands.js";
 import { queueStore, rules, outcomeOf, OUTCOME_LABELS } from "./queue.js";
 import PAGE from "./page.html";
@@ -128,6 +128,21 @@ async function sweepOnHold(env, opts = {}) {
 }
 
 const NEW_MAX = 400;
+// Rog 2026-12-22: a lead in a rep's queue must never belong to another rep. A few queued leads per
+// cron run get their GHL owner re-read; if someone else owns one now (booked with another rep,
+// reassigned by hand), it leaves this rep's queue and dialer, and its owner is left alone.
+async function auditOwners(env, n) {
+  const store = queueStore(env);
+  const list = await store.auditNext(n);
+  let dropped = 0;
+  for (const h of list) {
+    const o = await ownerNow(env, h.id);
+    if (o.error) continue;
+    if (o.gone || (o.owner && h.user && o.owner !== h.user)) { await store.dropHold(h.id, h.rep); dropped++; }
+  }
+  return { checked: list.length, dropped };
+}
+
 async function buildQueue(env, rep, input) {
   const zone = ZONES.includes(input.zone) ? input.zone : null;
   if (!zone) throw new Error("Pick a time zone.");
@@ -265,9 +280,12 @@ async function pushTags(env, rep, ids) {
   const results = [];
   for (const id of ids) {
     const r = await enqueue(env, id, rep.user).catch(e => ({ ok: false, data: { message: e.message } }));
-    results.push({ id, ok: r.ok, note: r.ok ? "" : (r.data?.message || `Error ${r.status}`) });
+    results.push({ id, ok: r.ok, taken: !!r.taken, note: r.ok ? "" : (r.data?.message || `Error ${r.status}`) });
   }
-  const failed = results.filter(r => !r.ok).map(r => r.id);
+  // Another rep owns it now: drop it from this rep's queue and leave it (and its owner) alone.
+  const taken = results.filter(r => r.taken).map(r => r.id);
+  if (taken.length) await store.unclaim(rep.email, taken);
+  const failed = results.filter(r => !r.ok && !r.taken).map(r => r.id);
   if (failed.length) {
     // Undo a half-done send: the owner may already be set (pipeline leads keep theirs).
     const keep = new Set(await store.pipelineIds(failed));
@@ -476,6 +494,7 @@ export default {
       // ---- Owner only ----
       if ((path.startsWith("/api/account/") || path.startsWith("/api/admin/")) && rep.role !== "admin") return json({ error: "Only the owner can do that." }, 403);
       if (path === "/api/admin/stats") return json(await queueStore(env).teamStats(url.searchParams.get("day")));
+      if (path === "/api/admin/owner-audit" && request.method === "POST") { const b = await body(request); return json(await auditOwners(env, Math.min(40, Number(b.n) || 20))); }
       if (path === "/api/admin/onhold-sweep" && request.method === "POST") { const b = await body(request); return json(await sweepOnHold(env, { force: true, checks: Math.min(20, Number(b.checks) || 6) })); }
       if (path === "/api/admin/check") {
         const s = await loadSetup(env, true);
@@ -542,6 +561,7 @@ export default {
     if (new Date(event.scheduledTime || Date.now()).getUTCMinutes() === 16 && env.GHL_TOKEN) await sweepOnHold(env).catch(() => {});
     await queueStore(env).expire();
     if (env.GHL_TOKEN) await runJobs(env, 7);
+    if (env.GHL_TOKEN && new Date(event.scheduledTime || Date.now()).getUTCMinutes() !== 16) await auditOwners(env, 6).catch(() => {});
   },
 };
 

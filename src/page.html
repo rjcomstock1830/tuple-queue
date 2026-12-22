@@ -609,7 +609,9 @@ function drawResult(results, errors) {
   const leads = results.flatMap(r => r.leads);
   const sent = leads.length - Object.keys(errors).length;
   let notes = results.map(partNote).join("");
-  if (Object.keys(errors).length) notes += `<div class="notice">${Object.keys(errors).length} couldn't be sent to GHL: ${esc(Object.values(errors)[0])}</div>`;
+  const takenN = Object.values(errors).filter(e => /another rep/i.test(e)).length, otherErr = Object.values(errors).filter(e => !/another rep/i.test(e));
+  if (takenN) notes += `<div class="notice">${takenN} skipped: ${takenN === 1 ? "it's" : "they're"} already assigned to another rep, so ${takenN === 1 ? "it stays" : "they stay"} with them.</div>`;
+  if (otherErr.length) notes += `<div class="notice">${otherErr.length} couldn't be sent to GHL: ${esc(otherErr[0])}</div>`;
   const released = results.reduce((a, r) => a + (r.released || 0), 0);
   if (released) notes += `<div class="hint" style="margin-bottom:8px">${released} older new lead${released === 1 ? "" : "s"} from your last queue went back to the team.</div>`;
   if (results.some(r => r.poolTruncated)) notes += `<div class="hint">One list was very big, so only the top of it was used.</div>`;
@@ -619,7 +621,7 @@ function drawResult(results, errors) {
     ${notes}
     <ul class="leads">${leads.map((l, i) => `<li><span class="rank">${i + 1}</span>
       <div class="lead"><div class="nm">${esc(l.name)}${l.stage ? `<span class="tagStage">${esc(l.stage)}</span>` : ""}${l.whale ? `<span class="whale">${esc(l.whale)}</span>` : ""}${l.emailed ? `<span class="whale" title="Already got the full email sequence. Don't collect the email again: book the call directly.">Emailed before</span>` : ""}</div>
-      <div class="sub">${esc([l.city, l.state].filter(Boolean).join(", "))}${l.reviews != null ? ` · ${l.reviews} reviews` : ""}${l.rating ? ` · ${l.rating}★` : ""}${l.stage ? (l.mine ? " · yours" : " · unassigned") : (l.website ? "" : " · no website")}${errors[l.id] ? ` · <span class="err">not sent</span>` : ""}</div></div>
+      <div class="sub">${esc([l.city, l.state].filter(Boolean).join(", "))}${l.reviews != null ? ` · ${l.reviews} reviews` : ""}${l.rating ? ` · ${l.rating}★` : ""}${l.stage ? (l.mine ? " · yours" : " · unassigned") : (l.website ? "" : " · no website")}${errors[l.id] ? ` · <span class="err">${/another rep/i.test(errors[l.id]) ? "another rep\u2019s, skipped" : "not sent"}</span>` : ""}</div></div>
       <span class="score ${gradeClass(l.grade, l.score)}" title="Lead Score">${l.score ?? "–"}</span></li>`).join("")}</ul>`;
   $("result").classList.remove("hidden"); $("ghlLink").classList.add("hidden");
   $("result").scrollIntoView({ behavior: "smooth", block: "start" });

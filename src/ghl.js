@@ -89,7 +89,7 @@ export async function fetchPool(env, setup, zone, maxPages = 20, ownerId = null,
   const stage = stageOverride || setup.stages[zone];
   if (!setup.pipeline || !stage) throw new Error(`Can't find the "${stageNames(env)[zone]}" stage in GHL.`);
   const out = [];
-  let searchAfter = null, pages = 0, total = null;
+  let searchAfter = null, pages = 0, total = null, otherOwner = 0;
   const seen = new Set();
   while (pages < maxPages) {
     const body = {
@@ -113,12 +113,18 @@ export async function fetchPool(env, setup, zone, maxPages = 20, ownerId = null,
     pages++;
     const list = r.data.contacts || [];
     if (total == null) total = r.data.total ?? null;
-    for (const c of list) if (!seen.has(c.id)) { seen.add(c.id); out.push(slim(c, setup.fields)); } // GHL can repeat a contact across pages
+    for (const c of list) {
+      if (seen.has(c.id)) continue; // GHL can repeat a contact across pages
+      seen.add(c.id);
+      // Belt and braces: never offer a lead another rep owns, whatever the search filter returned.
+      if (c.assignedTo && c.assignedTo !== ownerId) { otherOwner++; continue; }
+      out.push(slim(c, setup.fields));
+    }
     if (list.length < 500) break;
     searchAfter = list[list.length - 1].searchAfter;
     if (!searchAfter) break;
   }
-  return { leads: out, total, truncated: total != null && out.length < total };
+  return { leads: out, total, otherOwner, truncated: total != null && out.length + otherOwner < total };
 }
 
 function slim(c, f) {
@@ -184,7 +190,14 @@ export async function ghlUsers(env, fresh = false) {
 
 // Puts a lead in a rep's dialer: the rep becomes the contact owner, then the queue tag starts the
 // GHL workflow, whose Manual Call goes to the contact owner. One workflow serves every rep.
+// Never takes a lead from another rep (Rog 2026-12-22): the owner is read fresh from GHL first,
+// because search results can lag behind a reassignment.
+export const TAKEN = "Assigned to another rep";
 export async function enqueue(env, id, userId) {
+  const c = await ghl(env, `/contacts/${encodeURIComponent(id)}`);
+  if (!c.ok) return c;
+  const cur = (c.data.contact || {}).assignedTo || null;
+  if (cur && cur !== userId) return { ok: false, taken: true, owner: cur, status: 409, data: { message: TAKEN } };
   const o = await setOwner(env, id, userId);
   if (!o.ok) return o;
   return addTag(env, id, queueTag(env));
@@ -309,4 +322,12 @@ export async function toPool(env, id, contact, days) {
   if (tagged) calls.push(removeTag(env, id, queueTag(env)), leaveWorkflow(env, id));
   const out = await Promise.all(calls);
   return { ok: out.every(gone) };
+}
+
+// Who owns a contact now. { gone } when it was deleted, { error } on a failed read.
+export async function ownerNow(env, id) {
+  const c = await ghl(env, `/contacts/${encodeURIComponent(id)}`);
+  if (c.status === 404 || c.status === 400) return { gone: true };
+  if (!c.ok) return { error: true };
+  return { owner: (c.data.contact || {}).assignedTo || null };
 }

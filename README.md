@@ -40,3 +40,6 @@ Hourly (cron `17 * * * *`), the Worker walks the open opportunities in the On Ho
 
 ## Pick specific pipeline people (2026-12-18)
 Each stage row has "Pick people": a sheet lists everyone in the stage the rep can call (theirs first, then score; other reps' queued leads hidden; ones already in their queue greyed). `GET /api/queue/stage-leads?stageId=`; build with `{stageId, ids:[...]}`. Number and All still work.
+
+## Never another rep's lead (2026-12-22)
+Three guards: (1) search results owned by anyone but the building rep are dropped (even if GHL's filter lets them through); (2) right before a lead is sent to the dialer, its owner is re-read from GHL and a lead owned by another rep is skipped and left alone ("Assigned to another rep"); (3) every cron run re-reads the owner of 6 queued leads (round robin) and drops any another rep now owns from the holder's queue and dialer, without touching the owner. Owner can run a bigger pass: `POST /api/admin/owner-audit {n}` (max 40).

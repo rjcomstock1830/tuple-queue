@@ -130,6 +130,27 @@ export class QueueState extends DurableObject {
   }
 
   // Undo for leads that couldn't be tagged in GHL, so they go straight back to the pool.
+  // Owner audit: the next n live queue holds, round robin (cursor = last id checked).
+  async auditNext(n) {
+    const now = Date.now();
+    const live = [...this.leads].filter(([, s]) => s.hold && s.hold.until > now && s.hold.user && (s.hold.kind === "queue" || s.hold.kind === "callback")).map(([id, s]) => ({ id, rep: s.hold.rep, user: s.hold.user })).sort((a, b) => a.id < b.id ? -1 : 1);
+    if (!live.length) return [];
+    const cur = (await this.ctx.storage.get("audit:cursor")) || "";
+    let i = live.findIndex(h => h.id > cur); if (i < 0) i = 0;
+    const out = [];
+    for (let k = 0; k < Math.min(n, live.length); k++) out.push(live[(i + k) % live.length]);
+    await this.ctx.storage.put("audit:cursor", out[out.length - 1].id);
+    return out;
+  }
+  // Another rep owns this lead now: out of this rep's queue and dialer; the GHL owner is not touched.
+  async dropHold(id, email) {
+    const s = this.leads.get(id);
+    if (!s?.hold || s.hold.rep !== email) return;
+    const h = s.hold;
+    s.hold = null; this._save(id);
+    if (h.tag) this._job(id, h.tag, 0, { user: h.user, removeTag: h.kind === "queue", clearOwner: false });
+    else this._unjob(id);
+  }
   async unclaim(email, ids) {
     for (const id of ids) {
       const s = this.leads.get(id);

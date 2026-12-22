@@ -43,7 +43,7 @@ export function start(port) {
           const nested = body.filters.find(f => f.field === "opportunities").value;
           const stage = nested.find(f => f.field === "pipelineStageId").value;
           const own = body.filters.find(f => f.group === "OR");
-          const allowed = c => !c.assignedTo || (own && own.filters.some(f => f.operator === "eq" && f.value === c.assignedTo));
+          const allowed = c => c.leak || !c.assignedTo || (own && own.filters.some(f => f.operator === "eq" && f.value === c.assignedTo));
           let list = contacts.filter(c => c.stage === stage && allowed(c));
           const start = body.searchAfter ? Number(body.searchAfter[0]) + 1 : 0;
           const page = list.slice(start, start + body.pageLimit).map((c, k) => ({ ...c, searchAfter: [start + k] }));
