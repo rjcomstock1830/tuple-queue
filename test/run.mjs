@@ -105,7 +105,7 @@ await runWorker(12, async () => {
   // GHL disposition names in the Tuple sub-account
   ok(rules({}).callbackDays === 2, "Follow Up hold defaults to 2 days");
   ok(/CALLBACK_DAYS = "2"/.test(readFileSync("wrangler.toml", "utf8")), "wrangler.toml sets CALLBACK_DAYS to 2");
-  for (const [name, want] of [["No Answer","no_answer"],["Voicemail","voicemail"],["Follow Up","callback"],["Requested Appointment","booked"],["Not Interested","not_interested"],["Incorrect Number","bad"],["Do Not Call","dnc"],["Email Collected","email"],["voicemail","voicemail"],["Gatekeeper","gatekeeper"],["Spoke to receptionist","gatekeeper"]]) ok(outcomeOf(name) === want, `disposition "${name}" maps to ${want}`);
+  for (const [name, want] of [["No Answer","no_answer"],["Voicemail","voicemail"],["Follow Up","callback"],["Requested Appointment","booked"],["Not Interested","not_interested"],["Incorrect Number","bad"],["Do Not Call","dnc"],["Email Collected","email"],["voicemail","voicemail"],["Gatekeeper","gatekeeper"],["Not a Fit","not_fit"],["Spoke to receptionist","gatekeeper"]]) ok(outcomeOf(name) === want, `disposition "${name}" maps to ${want}`);
   const target = B.leads[0].id;
   r = await a("/api/hook/outcome?key=wrong", { contact_id: target, customData: { outcome: "No Answer" } });
   ok(r.status === 403, "webhook with wrong key refused");
@@ -128,8 +128,11 @@ await runWorker(12, async () => {
   r = await a("/api/hook/outcome?key=hookkey", { contact_id: B.leads[7].id, customData: { outcome: "No Answer" } });
   // Lead 8: a gatekeeper picked up. B keeps it; it comes back to the dialer later (2 hours), not right away.
   r = await a("/api/hook/outcome?key=hookkey", { contact_id: B.leads[8].id, customData: { outcome: "Gatekeeper" } });
+  // Lead 9: Not a Fit (a supply house): out for good, owner cleared.
+  r = await a("/api/hook/outcome?key=hookkey", { contact_id: B.leads[9].id, customData: { outcome: "Not a Fit" } });
   const gk = B.leads[8].id, gkUntagsBefore = log.untags.filter(x => x.id === gk).length;
   await drain(b);
+  ok(!owner(B.leads[9].id) && !contacts.find(c => c.id === B.leads[9].id).tags.includes("call queue"), "Not a Fit: out of the dialer, owner cleared");
   ok(owner(gk) === "u-js" && log.untags.filter(x => x.id === gk).length === gkUntagsBefore, "Gatekeeper: B keeps the lead, no instant redial (comes back after 2 hours)");
   const L = i => B.leads[i].id;
   ok(owner(L(0)) === "u-js" && contacts.find(c => c.id === L(0)).tags.includes("call queue"), "No Answer: no rest, lead stays B's and goes back in B's dialer");
@@ -150,7 +153,7 @@ await runWorker(12, async () => {
   ok(new Set(allIds).size === allIds.length, "no duplicates in a queue");
 
   const st = await b("/api/queue/status");
-  ok(st.today.calls === 11 && st.today.booked === 1, `B's stats today (${st.today.calls} calls, ${st.today.booked} booked)`);
+  ok(st.today.calls === 12 && st.today.booked === 1, `B's stats today (${st.today.calls} calls, ${st.today.booked} booked)`);
 
   const C = await build(a, { zone: "Central", size: 50 });
   ok(C.found === 30 && C.asked === 50, `short list reported: found ${C.found} of ${C.asked}`);

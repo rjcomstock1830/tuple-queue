@@ -62,7 +62,7 @@ export class QueueState extends DurableObject {
     if (!s) return null;
     if (pipeline) {
       // Pipeline leads: booked or resting doesn't matter, only DNC / bad numbers and other reps' holds.
-      if (s.done === "dnc" || s.done === "bad") return s.done;
+      if (s.done === "dnc" || s.done === "bad" || s.done === "not_fit") return s.done;
       if (s.hold && s.hold.until > now && s.hold.rep !== email) return s.hold.kind === "queue" ? "held" : s.hold.kind;
       return null;
     }
@@ -205,6 +205,7 @@ export class QueueState extends DurableObject {
       case "booked": s.done = "booked"; break;
       case "dnc": s.done = "dnc"; break;
       case "bad": s.done = "bad"; break;
+      case "not_fit": s.done = "not_fit"; break;
       case "not_interested": s.restUntil = now + cfg.notInterestedDays * DAY; s.tries = 0; break;
       case "callback":
         s.hold = { kind: "callback", rep: holder, name: holderName, tag, user, at: now, until: now + cfg.callbackDays * DAY };
