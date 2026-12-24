@@ -35,6 +35,8 @@
      while the app is showing (the sign-in screen stays dark). */
   @media screen { body:has(#app:not(.hidden))::after { content:""; position:fixed; left:0; right:0; bottom:0; height:2px; background:var(--paper); z-index:2147483647; pointer-events:none; } }
   .notch { position:fixed; top:0; left:0; right:0; height:env(safe-area-inset-top); background:var(--char); z-index:100; }
+  /* Phones in Safari (not installed): safe-area-inset-top is 0 there, so keep a solid 12px dark strip at the top. iOS then paints that color under the clock instead of blurring the content scrolling under it. */
+  @media (hover:none) and (pointer:coarse) { .notch { height:calc(env(safe-area-inset-top, 0px) + 12px); } }
   html { background:var(--char); }
   #app { background:var(--paper); min-height:100vh; min-height:100dvh; }
 
