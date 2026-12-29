@@ -5,6 +5,10 @@ compatibility_date = "2026-11-01"
 workers_dev = false
 preview_urls = false
 
+# iPhone clock area guard (Rog 2026-12-29): every deploy stops if an update would bring the blur back.
+[build]
+command = "node test/clock-area.mjs"
+
 [vars]
 APP_NAME = "Tuple Queue"
 EMAIL_FROM = "Tuple Queue <noreply@tupletools.com>"
