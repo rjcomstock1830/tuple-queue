@@ -43,3 +43,6 @@ Each stage row has "Pick people": a sheet lists everyone in the stage the rep ca
 
 ## Never another rep's lead (2026-12-22)
 Three guards: (1) search results owned by anyone but the building rep are dropped (even if GHL's filter lets them through); (2) right before a lead is sent to the dialer, its owner is re-read from GHL and a lead owned by another rep is skipped and left alone ("Assigned to another rep"); (3) every cron run re-reads the owner of 6 queued leads (round robin) and drops any another rep now owns from the holder's queue and dialer, without touching the owner. Owner can run a bigger pass: `POST /api/admin/owner-audit {n}` (max 40).
+
+## Clear my queue and start fresh (2026-12-30)
+When a rep already has leads in their queue, the builder shows a choice: "Keep my leads" (default, the build adds on top) or "Clear and start fresh". Fresh asks for confirmation, then calls `POST /api/queue/release {fresh:true}` and clears the dialer before the new build runs. Only queue holds are released (owner cleared; pipeline leads leave the dialer but keep their owner). Follow Ups, email holds and booked leads are untouched. The cleared new leads stay out of that rep's builds for 24 hours (`cleared` on the lead state, CLEARED_HOURS) so the fresh list never pulls them back; other reps can take them right away.

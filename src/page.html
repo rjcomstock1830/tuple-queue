@@ -108,6 +108,10 @@
   .step .all { width:auto; padding:0 10px; font-size:13px; font-weight:600; }
   .step .all.on { background:var(--red); color:#fff; border-color:var(--red); }
   .tagStage { font-size:11px; background:#f1ecff; color:#5b3cc4; border-radius:6px; padding:2px 6px; margin-left:6px; font-weight:600; }
+  .keepq { margin:14px 0 4px; } .keepq .label { margin-top:0; }
+  .seg.choice button { padding:12px 6px; }
+  .seg.choice button[data-v="fresh"].on { color:var(--red); }
+  .keepq .notice { margin:10px 0 0; }
   .buildSum { font-size:13.5px; color:var(--ink2); margin-top:18px; text-align:center; min-height:1em; }
   input[type=range] { flex:1; accent-color:var(--red); height:32px; }
   .btn { height:50px; padding:0 22px; border-radius:12px; border:0; font-weight:600; display:inline-flex; align-items:center; justify-content:center; gap:8px; white-space:nowrap; text-decoration:none; font-size:15px; }
@@ -289,7 +293,16 @@
 
     <div class="card build" id="newCard">
       <h2 class="bh">Add leads to your queue</h2>
-      <div class="hint">Pick how many you want. Everything already in your queue stays put.</div>
+      <div class="hint" id="newHint">Pick how many you want. Everything already in your queue stays put.</div>
+
+      <div class="keepq hidden" id="keepQ">
+        <span class="label" id="kqTitle">Your current queue</span>
+        <div class="seg choice" id="kqSeg" role="radiogroup" aria-label="What happens to your current queue">
+          <button data-v="keep" class="on" role="radio" aria-checked="true">Keep my leads<small>Add the new ones on top</small></button>
+          <button data-v="fresh" role="radio" aria-checked="false">Clear and start fresh<small>Only the new list stays</small></button>
+        </div>
+        <div class="notice hidden" id="kqWarn"></div>
+      </div>
 
       <div class="part">
         <div class="stg" id="newRow"><div class="nm">New leads<small>Fresh businesses, best Lead Score first</small></div>
@@ -508,10 +521,32 @@ function plan() {
   }
   return parts;
 }
+// "Keep my leads" or "Clear and start fresh" (Rog 2026-12-30): a rep who built an East Coast queue
+// yesterday can drop it (released early, no longer theirs) and build only today's time zone.
+let ST = null, fresh = false;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+function freshText(s) {
+  const pipe = s.pipeline || 0, nw = s.held - pipe;
+  return [nw ? `Your ${plural(nw, "current queue lead")} leave${nw === 1 ? "s" : ""} your dialer and go${nw === 1 ? "es" : ""} back to the team right away. You won't be assigned to ${nw === 1 ? "it" : "them"} anymore.` : "",
+    pipe ? `${plural(pipe, "pipeline lead")} leave${pipe === 1 ? "s" : ""} your dialer but stay${pipe === 1 ? "s" : ""} assigned to you.` : "",
+    "Your follow-ups, email leads and booked calls stay yours."].filter(Boolean).join(" ");
+}
+function drawKeep() {
+  const has = ST && ST.held > 0;
+  if (!has) fresh = false;
+  $("keepQ").classList.toggle("hidden", !has);
+  $("newHint").textContent = fresh ? "Pick the fresh list you want. Your current queue gets cleared first." : "Pick how many you want. Everything already in your queue stays put.";
+  if (!has) return;
+  $("kqTitle").textContent = `You have ${plural(ST.held, "lead")} in your queue now`;
+  $("kqSeg").querySelectorAll("button").forEach(b => { const on = (b.dataset.v === "fresh") === fresh; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
+  $("kqWarn").textContent = freshText(ST);
+  $("kqWarn").classList.toggle("hidden", !fresh);
+}
+$("kqSeg").querySelectorAll("button").forEach(b => b.onclick = () => { fresh = b.dataset.v === "fresh"; drawKeep(); drawSum(); });
 function drawSum() {
   const p = plan(), total = p.reduce((t, x) => t + (x.n || 0), 0);
   $("buildSum").textContent = p.length > 1 ? p.map(x => x.label).join(" + ") : "";
-  $("buildBtn").textContent = total ? `Add ${total} lead${total === 1 ? "" : "s"} to my queue` : "Pick some leads above";
+  $("buildBtn").textContent = !total ? "Pick some leads above" : fresh ? `Clear my queue and add ${plural(total, "lead")}` : `Add ${total} lead${total === 1 ? "" : "s"} to my queue`;
   $("buildBtn").classList.toggle("dim", !total);
 }
 async function loadStages() {
@@ -522,11 +557,12 @@ async function loadStages() {
 function fmtTime(t) { return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", weekday: "short" }).format(new Date(t)); }
 function drawStatus(s) {
   const has = s.held > 0;
+  ST = s; drawKeep(); drawSum();
   $("statusCard").classList.remove("hidden");
   $("stTitle").textContent = has ? `${s.held} lead${s.held === 1 ? "" : "s"} in your queue` : "Your queue is empty";
-  const pipe = s.pipeline || 0, fresh = s.held - pipe;
+  const pipe = s.pipeline || 0, nw = s.held - pipe;
   $("stSub").textContent = !has ? "Add leads below to get started."
-    : [fresh ? `${fresh} new, held for you until ${fmtTime(s.until)}, then back to the team` : "", pipe ? `${pipe} pipeline lead${pipe === 1 ? "" : "s"}, yours until you call or release them` : ""].filter(Boolean).join(" · ");
+    : [nw ? `${nw} new, held for you until ${fmtTime(s.until)}, then back to the team` : "", pipe ? `${pipe} pipeline lead${pipe === 1 ? "" : "s"}, yours until you call or release them` : ""].filter(Boolean).join(" · ");
   const t = s.today || {};
   const pills = [["Calls today", t.calls || 0], ["Booked", t.booked || 0], ["Callbacks", s.callbacks || 0], ["Emailing", s.emailing || 0]];
   $("stStats").innerHTML = pills.map(([l, v]) => `<span class="pill">${l} <b>${v}</b></span>`).join("");
@@ -567,9 +603,19 @@ $("buildBtn").onclick = () => busy($("buildBtn"), "Building...", async () => {
   const nw = parts.find(p => p.kind === "new");
   if (nw && !sel.zone) return toast("Pick a time zone for the new leads.");
   if (nw && sel.trade === "other" && !$("otherTrade").value.trim()) { $("otherTrade").focus(); return toast("Type the trade you want to call."); }
+  const total = parts.reduce((t, x) => t + (x.n || 0), 0);
+  const clearing = fresh && ST && ST.held > 0;
+  if (clearing && !(await confirmBox("Clear your queue and start fresh?", `${freshText(ST)} Then your ${plural(total, "new lead")} go${total === 1 ? "es" : ""} into your queue. This can't be undone.`, "Clear and start fresh"))) return;
   $("result").classList.add("hidden");
   const results = [], errors = {};
+  let clearedN = 0;
   try {
+    if (clearing) {
+      progress("Clearing your old queue...", 0.02);
+      clearedN = (await api("/api/queue/release", { fresh: true })).released || 0;
+      await runCleanup("Clearing your old leads out of the dialer...");
+      fresh = false; ST = { ...ST, held: 0, pipeline: 0 }; drawKeep();
+    }
     for (let k = 0; k < parts.length; k++) {
       const p = parts[k], base = k / parts.length, span = 1 / parts.length;
       progress(p.kind === "new" ? `Finding the best ${p.size} new leads in ${sel.zone}...` : `Finding ${p.label}...`, base + span * 0.05);
@@ -582,12 +628,13 @@ $("buildBtn").onclick = () => busy($("buildBtn"), "Building...", async () => {
     }
     progress("Done", 1);
     setTimeout(() => $("progress").classList.add("hidden"), 800);
-    drawResult(results, errors);
+    drawResult(results, errors, clearedN);
     for (const k in pick) delete pick[k];
     refreshStatus(); loadStages();
   } catch (err) {
     $("progress").classList.add("hidden");
-    if (results.length) drawResult(results, errors);
+    if (results.length) drawResult(results, errors, clearedN);
+    else if (clearedN) refreshStatus();
     toast(err.message, 6000);
   }
 }).then(drawSum);
@@ -606,11 +653,11 @@ function partNote(r) {
   if (r.found < r.asked) return `<div class="notice">Only ${r.found} of the ${r.asked} new leads you asked for are open right now in ${esc(r.zone)}${tradeTxt}. ${others}${rest}</div>`;
   return `<div class="notice good">Your ${r.found} best new ${esc(r.zone)}${tradeTxt} leads are on their way, best first.</div>`;
 }
-function drawResult(results, errors) {
+function drawResult(results, errors, clearedN = 0) {
   if (!Array.isArray(results)) results = [results];
   const leads = results.flatMap(r => r.leads);
   const sent = leads.length - Object.keys(errors).length;
-  let notes = results.map(partNote).join("");
+  let notes = (clearedN ? `<div class="notice good">Your old queue is cleared: ${plural(clearedN, "lead")} went back to the team. Only your fresh list is in your dialer now.</div>` : "") + results.map(partNote).join("");
   const takenN = Object.values(errors).filter(e => /another rep/i.test(e)).length, otherErr = Object.values(errors).filter(e => !/another rep/i.test(e));
   if (takenN) notes += `<div class="notice">${takenN} skipped: ${takenN === 1 ? "it's" : "they're"} already assigned to another rep, so ${takenN === 1 ? "it stays" : "they stay"} with them.</div>`;
   if (otherErr.length) notes += `<div class="notice">${otherErr.length} couldn't be sent to GHL: ${esc(otherErr[0])}</div>`;

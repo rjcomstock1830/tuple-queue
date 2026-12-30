@@ -170,6 +170,17 @@ await runWorker(12, async () => {
   await drain(a);
   ok(r.released >= 100 && (await a("/api/queue/status")).held === 0, `release my queue (${r.released})`);
   ok(contacts.filter(c => c.stage === "st-ct").every(c => !c.assignedTo), "released leads have no owner");
+  { // "Clear and start fresh" (Rog 2026-12-30): old queue released early, fresh list never pulls it back.
+    const X = await build(a, { zone: "Eastern", size: 10 });
+    const xs = new Set(X.leads.map(l => l.id));
+    r = await a("/api/queue/release", { fresh: true }); await drain(a);
+    ok(r.released === 10 && [...xs].every(id => !owner(id) && !contacts.find(c => c.id === id).tags.includes("call queue")), `start fresh: old queue released, owners cleared (${r.released})`);
+    const Y = await build(a, { zone: "Eastern", size: 10 });
+    ok(Y.found === 10 && Y.leads.every(l => !xs.has(l.id)) && (await a("/api/queue/status")).held === 10, "start fresh: new list has none of the cleared leads");
+    const Z = await build(b, { zone: "Eastern", size: 400 });
+    ok([...xs].every(id => Z.leads.some(l => l.id === id)), "start fresh: cleared leads are open to other reps");
+    await a("/api/queue/release", {}); await drain(a); await b("/api/queue/release", {}); await drain(b);
+  }
   // Pipeline leads (Rog 2026-12-17): any later stage, the rep's own + unowned, mix and match, owners kept.
   const stg = await b("/api/queue/stages");
   const ns = stg.stages.find(x => x.name === "No Show"), ag = stg.stages.find(x => x.name === "Agreement Sent");

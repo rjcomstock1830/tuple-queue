@@ -4,6 +4,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 const DAY = 86400000, HOUR = 3600000;
+const CLEARED_HOURS = 24; // "Start fresh" keeps the cleared leads out of that rep's builds this long.
 
 import { rules } from "./rules.js";
 export { rules };
@@ -70,6 +71,7 @@ export class QueueState extends DurableObject {
     // In a rep's 2-week email sequence: theirs, nobody else's (not even a fresh queue of their own).
     if (s.hold?.kind === "email" && s.hold.until > now) return "email";
     if (s.restUntil && s.restUntil > now) return "resting";
+    if (s.cleared?.rep === email && s.cleared.until > now && !(s.hold && s.hold.until > now)) return "cleared";
     if (s.hold && s.hold.until > now) {
       if (s.hold.kind === "callback") return "callback";
       if (s.hold.rep !== email) return "held";
@@ -159,12 +161,16 @@ export class QueueState extends DurableObject {
   }
 
   // Rep empties their queue now.
-  async releaseRep(email) {
+  // fresh = "Clear my queue and start fresh" (Rog 2026-12-30): the cleared new leads also stay out
+  // of this rep's next builds for CLEARED_HOURS, so the fresh list never pulls them straight back.
+  async releaseRep(email, fresh = false) {
     const now = Date.now();
     let n = 0;
     for (const [id, s] of this.leads) {
       if (s.hold?.kind === "queue" && s.hold.rep === email && s.hold.until > now) {
-        this._job(id, s.hold.tag, 0, { user: s.hold.user, clearOwner: true }); s.hold = null; this._save(id); n++;
+        this._job(id, s.hold.tag, 0, { user: s.hold.user, clearOwner: true }); s.hold = null;
+        if (fresh && !s.pipeline) s.cleared = { rep: email, until: now + CLEARED_HOURS * 3600e3 };
+        this._save(id); n++;
       }
     }
     await this.ctx.storage.delete("rep:" + email);

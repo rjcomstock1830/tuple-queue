@@ -477,7 +477,8 @@ export default {
       // Clears this rep's released leads out of their GHL dialer, a few at a time.
       if (path === "/api/queue/cleanup" && request.method === "POST") return json(await runJobs(env, 6, rep.tag));
       if (path === "/api/queue/release" && request.method === "POST") {
-        const n = await queueStore(env).releaseRep(rep.email);
+        const { fresh } = await body(request).catch(() => ({}));
+        const n = await queueStore(env).releaseRep(rep.email, !!fresh);
         return json({ released: n });
       }
       if (path === "/api/queue/status") return json(await queueStore(env).repStatus(rep.email));
