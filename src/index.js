@@ -315,11 +315,14 @@ async function hook(env, request, url) {
 }
 
 // Where "Go to queue" sends the rep: their GHL Manual Actions page, filtered to them.
-function manualActionsUrl(env) {
+// Reps can see every rep's Manual Actions in GHL, so without the assignee filter "Let's Start"
+// began with another rep's calls (Andrew got Jeff's queue, 2026-12-30).
+export function manualActionsUrl(env, userId = "") {
   if (env.GHL_MANUAL_ACTIONS_URL) return env.GHL_MANUAL_ACTIONS_URL;
   if (!env.GHL_LOCATION_ID) return "";
   const app = String(env.GHL_APP_URL || "https://app.cheddarcrm.com").replace(/\/+$/, "");
-  return `${app}/v2/location/${encodeURIComponent(env.GHL_LOCATION_ID)}/conversations/manual_actions`;
+  const base = `${app}/v2/location/${encodeURIComponent(env.GHL_LOCATION_ID)}/conversations/manual_actions`;
+  return userId ? `${base}?type=workflow&workflow=&campaign=&assignee=${encodeURIComponent(userId)}` : base;
 }
 
 export default {
@@ -458,7 +461,7 @@ export default {
         const stages = stageNames(env);
         // Rolling session: every time the app opens, the clock restarts (30 days if "Keep me signed in" was on).
         const renewed = await sessionFor(env, await getUser(env, rep.email), rep.remember);
-        return json({ name: rep.name, email: rep.email, role: rep.role, tag: rep.tag, rules: rules(env), manualActionsUrl: manualActionsUrl(env), zones: ZONES.map(z => ({ zone: z, stage: stages[z] })),
+        return json({ name: rep.name, email: rep.email, role: rep.role, tag: rep.tag, rules: rules(env), manualActionsUrl: manualActionsUrl(env, await ghlUser().catch(() => "")), zones: ZONES.map(z => ({ zone: z, stage: stages[z] })),
           status: await queueStore(env).repStatus(rep.email) }, 200, { "Set-Cookie": renewed });
       }
       if (path === "/api/queue/build" && request.method === "POST") {
